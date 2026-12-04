@@ -12,6 +12,8 @@ the next release will contain.
 
 ## Unreleased
 
+## [0.13.0] - 2026-12-04
+
 ### Changed
 
 - Dependency updates, including better-auth 1.7.29, Hono 4.13.23, zod 4.6, React Router 8.5, Astro 7.4 and
