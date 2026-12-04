@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { PageBreadcrumb } from '@/components/page-breadcrumb';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -23,7 +24,7 @@ function matchesSearch(section: (typeof SETTINGS_SECTIONS)[number], query: strin
 export function SettingsPage() {
   const { data: session } = authClient.useSession();
   const isAdmin = roleAtLeast((session?.user.role ?? 'viewer') as UserRole, 'admin');
-  const { data: settings, isPending } = useSettings();
+  const { data: settings, isPending, error, refetch } = useSettings();
   // Deep-linkable via ?section=api — e.g. the Entry Editor's Live Preview button links here
   // when nothing's configured yet, landing directly on the right card instead of just naming it.
   const [searchParams] = useSearchParams();
@@ -188,6 +189,13 @@ export function SettingsPage() {
                 <Skeleton className="h-9 w-full" />
               </CardContent>
             </Card>
+          ) : error && settings === undefined ? (
+            <div role="alert" className="flex flex-col items-start gap-3">
+              <p className="text-destructive">Couldn&apos;t load settings: {error.message}</p>
+              <Button variant="outline" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            </div>
           ) : (
             activeSection.render({ settings: settings ?? null, readOnly: !isAdmin })
           )}

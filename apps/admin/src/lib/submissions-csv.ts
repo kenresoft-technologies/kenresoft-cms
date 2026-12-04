@@ -4,7 +4,7 @@ import type { FormSubmission } from '@/lib/types';
 // text could execute on whoever opens the export. A leading apostrophe makes it plain text.
 const FORMULA_START = /^[=+\-@\t\r]/;
 
-function cell(value: unknown): string {
+export function csvCell(value: unknown): string {
   let text = value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
   if (FORMULA_START.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -20,11 +20,11 @@ export function submissionsToCsv(submissions: FormSubmission[]): string {
       if (!fieldNames.includes(name)) fieldNames.push(name);
     }
   }
-  const header = ['submitted_at', 'status', ...fieldNames].map(cell).join(',');
+  const header = ['submitted_at', 'status', ...fieldNames].map(csvCell).join(',');
   const rows = [...real]
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .map((submission) =>
-      [submission.createdAt, submission.status, ...fieldNames.map((name) => submission.data[name])].map(cell).join(','),
+      [submission.createdAt, submission.status, ...fieldNames.map((name) => submission.data[name])].map(csvCell).join(','),
     );
   return [header, ...rows].join('\r\n');
 }

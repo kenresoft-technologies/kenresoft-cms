@@ -114,4 +114,13 @@ describe('DashboardPage', () => {
     await waitFor(() => expect(screen.getByText('Nothing yet.')).toBeInTheDocument());
     expect(screen.getByText('No entries yet.')).toBeInTheDocument();
   });
+
+  it('shows the error and a retry button when the stats cannot be loaded', async () => {
+    getMock.mockRejectedValue(new Error('Request failed with status 500'));
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Request failed with status 500'));
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
 });

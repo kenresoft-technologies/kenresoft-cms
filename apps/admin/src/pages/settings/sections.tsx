@@ -180,8 +180,8 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
       <ComingSoonSection
         title="Notifications"
         icon={Bell}
-        description="Email alerts for activity on this deployment."
-        planned={['New form submission alerts', 'Scheduled-publish confirmations', 'Admin digest emails']}
+        description="Deployment-wide email alerts. New form submission emails are already set per form (Forms → a form → Edit form)."
+        planned={['Scheduled-publish confirmations', 'Admin digest emails']}
       />
     ),
   },

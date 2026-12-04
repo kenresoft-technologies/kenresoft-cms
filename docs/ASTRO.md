@@ -58,8 +58,8 @@ work, not a rename of this package (see Future work).
 - `media.url({ id })`: the public URL for a Media item's file bytes (URL construction only,
   no fetch, use it directly as an `<img src>`). Backed by `GET /api/v1/public/media/:id/file`
   (`apps/api/src/routes/public/media.ts`), unauthenticated like the entry routes, edge-cached
-  for a year via the same Cache API pattern as entries (`lib/public-cache.ts`) since media is
-  immutable once uploaded, no edit endpoint, only create/delete, and invalidated on delete.
+  for one hour via the same Cache API pattern as entries (`lib/public-cache.ts`), and invalidated when
+  the item is edited or deleted.
 - `media.get({ id })`: `{ altText, contentType, width, height }` for a Media item, or `null`
   if it doesn't exist. Backed by `GET /api/v1/public/media/:id` (added after Public media
   serving shipped, closing the gap noted below in Known limitations' history). Everything an

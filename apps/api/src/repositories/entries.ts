@@ -1,4 +1,4 @@
-import { and, contentTypes, desc, entries, entryRevisions, eq, isNull, lte, ne, user } from '@kenresoft-cms/database';
+import { and, asc, contentTypes, desc, entries, entryRevisions, eq, isNull, lte, ne, user } from '@kenresoft-cms/database';
 import type { Database, Entry, EntryRevision, NewEntry } from '@kenresoft-cms/database';
 
 import { sanitizeEntryDataForType } from '../lib/entry-html';
@@ -215,6 +215,8 @@ export function listPublishedEntriesForContentType(
       eq(entries.status, 'published'),
       featuredOnly ? eq(entries.featured, true) : undefined,
     ),
+    // Oldest first, so the public list has a stable order rather than whatever D1 returns.
+    orderBy: [asc(entries.createdAt), asc(entries.id)],
   });
 }
 

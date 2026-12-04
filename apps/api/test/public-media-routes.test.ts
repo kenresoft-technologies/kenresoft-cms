@@ -110,4 +110,29 @@ describe('public media route (real D1 + R2)', () => {
     const second = await SELF.fetch(`https://example.com/api/v1/public/media/${uploaded.id}/file`);
     expect(second.status).toBe(404);
   });
+
+  it('stops serving a file and its metadata as soon as it is made private', async () => {
+    const cookie = await authedCookie('public-media-4@example.test');
+    const uploaded = await uploadMedia(cookie);
+    const urls = [
+      `https://example.com/api/v1/public/media/${uploaded.id}`,
+      `https://example.com/api/v1/public/media/${uploaded.id}/file`,
+    ];
+    for (const url of urls) {
+      const response = await SELF.fetch(url);
+      expect(response.status).toBe(200);
+      await response.arrayBuffer();
+    }
+
+    const patch = await SELF.fetch(`https://example.com/api/v1/admin/media/${uploaded.id}`, {
+      method: 'PATCH',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'private' }),
+    });
+    expect(patch.status).toBe(200);
+
+    for (const url of urls) {
+      expect((await SELF.fetch(url)).status).toBe(404);
+    }
+  });
 });

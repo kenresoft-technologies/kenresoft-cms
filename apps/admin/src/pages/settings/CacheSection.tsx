@@ -64,7 +64,7 @@ export function CacheSection({ readOnly }: { readOnly: boolean }) {
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <TtlTile label="Entries" value="5 minutes" />
-          <TtlTile label="Media files" value="1 year (files can't be edited)" />
+          <TtlTile label="Media files" value="1 hour" />
         </div>
       </SettingsSection>
 

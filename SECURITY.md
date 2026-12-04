@@ -17,9 +17,8 @@ against, and only guaranteed for:
 | `main` / latest release      | ✅        |
 | Anything older                | ❌        |
 
-Run `pnpm run update` (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)) to stay current. Once this
-project starts tagging releases, this table will be updated to reflect a real supported-versions
-window.
+Run `pnpm run update` (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)) to stay current. Only the latest release
+receives fixes.
 
 ## Reporting a vulnerability
 
@@ -69,8 +68,9 @@ deployment (that's the trust boundary the architecture assumes — see `docs/ARC
 ## A note on this project's threat model
 
 Several things that might look like gaps at first glance are deliberate, documented trade-offs
-rather than oversights — for example, webhook destination URLs are intentionally unconstrained
-(an admin-only capability; see the comment in `packages/contracts/schemas/webhooks.ts`), and the
+rather than oversights — for example, an admin can deliberately allow
+a webhook to reach a private network address (the address filter is pattern-based and cannot see what
+a hostname resolves to; see `apps/api/src/lib/ssrf-guard.ts`), and the
 break-glass `OWNER_RECOVERY_SECRET` route is off by default and 404s indistinguishably from a
 route that doesn't exist until an operator deliberately sets it (`docs/ARCHITECTURE.md` §10.1).
 The Site Builder's Raw HTML block has its own write-up of its safeguards in

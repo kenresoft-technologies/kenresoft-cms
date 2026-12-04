@@ -2,6 +2,8 @@ import type { WebhookEvent } from '@kenresoft-cms/contracts';
 import type { Database, Webhook } from '@kenresoft-cms/database';
 
 import {
+  claimDeliveryForRetry,
+  deleteWebhookDeliveriesBefore,
   listDeliveriesToRetry,
   listEnabledWebhooksForContentType,
   recordWebhookDelivery,
@@ -45,6 +47,8 @@ async function signPayload(secret: string, body: string): Promise<string> {
 const MAX_DELIVERY_ATTEMPTS = 5;
 const DELIVERY_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
+const RETRY_BATCH_SIZE = 20;
+const DELIVERY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 // Bounds how much of a subscriber's response we ever read into memory — this codebase only ever
 // needs the status code, but `fetch`'s own default body handling would otherwise happily buffer
 // an arbitrarily large response from an endpoint an admin doesn't control.
@@ -183,15 +187,17 @@ export function dispatchWebhookEvent(
 // Called from the existing 5-minute Cron Trigger (index.ts) alongside scheduled publishing —
 // re-delivers any failed attempt under MAX_DELIVERY_ATTEMPTS, reusing the original payload
 // so a retry never needs to re-derive anything from the entry that triggered it (which may
-// since have changed or been deleted). A webhook deleted since its failed delivery is silently
-// skipped (join returns nothing to retry against).
+// since have changed or been deleted). Each failed row is claimed before it is retried, so one
+// event is attempted at most MAX_DELIVERY_ATTEMPTS times. Also prunes the old delivery log.
 export async function retryFailedWebhookDeliveries(db: Database, ctx: WaitUntilContext): Promise<void> {
-  const toRetry = await listDeliveriesToRetry(db, MAX_DELIVERY_ATTEMPTS);
+  await deleteWebhookDeliveriesBefore(db, new Date(Date.now() - DELIVERY_RETENTION_MS));
+  const toRetry = await listDeliveriesToRetry(db, MAX_DELIVERY_ATTEMPTS, RETRY_BATCH_SIZE);
   ctx.waitUntil(
     Promise.all(
-      toRetry.map(({ delivery, webhook }) =>
-        attemptDelivery(db, webhook, delivery.event, delivery.payload, delivery.attempt + 1),
-      ),
+      toRetry.map(async ({ delivery, webhook }) => {
+        if (!(await claimDeliveryForRetry(db, delivery.id))) return;
+        await attemptDelivery(db, webhook, delivery.event, delivery.payload, delivery.attempt + 1);
+      }),
     ),
   );
 }
