@@ -28,6 +28,9 @@ the next release will contain.
 
 ### Fixed
 
+- The Dashboard and Settings now say when they fail to load and offer a retry, instead of showing an empty
+  page or blank settings forms.
+- The public entry list is returned in a stable order (oldest first).
 - A failed webhook delivery was retried on every 5-minute run without end, and the retries multiplied. Each
   event is now attempted at most five times. Updating stops any existing backlog (old failures stay in the log
   but are not resent), and delivery log rows older than 30 days are removed. Needs the database migration that

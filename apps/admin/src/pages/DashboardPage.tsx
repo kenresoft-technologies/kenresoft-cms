@@ -123,7 +123,7 @@ function OnboardingCard() {
 }
 
 export function DashboardPage() {
-  const { data: stats, isPending } = useDashboardStats();
+  const { data: stats, isPending, error, refetch } = useDashboardStats();
   const { data: forms } = useForms();
   const { data: users } = useUsers();
 
@@ -162,6 +162,15 @@ export function DashboardPage() {
           </>
         }
       />
+
+      {error && !stats ? (
+        <div role="alert" className="flex flex-col items-start gap-3">
+          <p className="text-destructive">Couldn&apos;t load the dashboard: {error.message}</p>
+          <Button variant="outline" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
 
       {isPending ? (
         <div className="grid gap-4 sm:grid-cols-3">
