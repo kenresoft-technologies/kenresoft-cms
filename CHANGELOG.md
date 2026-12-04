@@ -12,6 +12,15 @@ the next release will contain.
 
 ## Unreleased
 
+### Security
+
+- The Users CSV export now neutralises spreadsheet formulas in names and emails.
+- The webhook private-address filter also blocks IPv4-mapped and NAT64 IPv6 forms, `localhost.` and
+  `100.64.0.0/10`.
+- Making a media file private, or editing it, now clears its cached copies. Public media is cached for one
+  hour instead of a year, so a withdrawn file can't stay reachable for long. Copies already cached under the
+  old one-year header expire on their own; purge your Cloudflare cache if that matters.
+
 ### Fixed
 
 - A failed webhook delivery was retried on every 5-minute run without end, and the retries multiplied. Each

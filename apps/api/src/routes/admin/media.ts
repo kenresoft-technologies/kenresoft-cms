@@ -17,7 +17,7 @@ import { createOpenApiApp } from '../../lib/openapi';
 import { fetchExternalImage, searchPixabay } from '../../lib/external-media';
 import { resolvePixabayKey } from '../../lib/secret-store';
 import { deleteMediaFile, uploadMedia } from '../../lib/media-service';
-import { invalidatePublicMediaFolderCache } from '../../lib/public-cache';
+import { invalidatePublicMediaCache, invalidatePublicMediaFolderCache } from '../../lib/public-cache';
 import { requireRole } from '../../middleware/require-role';
 import { getMediaFolderById } from '../../repositories/media-folders';
 import { getMediaById, listMedia, moveMediaToFolder, updateMedia } from '../../repositories/media';
@@ -374,6 +374,7 @@ mediaRoute.openapi(
       targetId: row.id,
       metadata: { filename: row.filename },
     });
+    await invalidatePublicMediaCache(row.id);
     if (row.folderId) {
       const folder = await getMediaFolderById(db, row.folderId);
       if (folder) await invalidatePublicMediaFolderCache(folder.slug);

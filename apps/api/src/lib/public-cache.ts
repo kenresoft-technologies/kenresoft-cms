@@ -38,19 +38,22 @@ export async function invalidatePublicEntryCache(
   ]);
 }
 
-// Media is immutable once uploaded (§14: create/delete only, no edit endpoint), so a public
-// file route can safely use a far longer TTL than entries get above.
-const PUBLIC_MEDIA_CACHE_TTL_SECONDS = 31536000; // 1 year
+// A file's bytes never change (§14), but its visibility and alt text can, and it can be deleted.
+// cache.delete() only clears the data center that handled the write, and nothing can recall a copy a
+// browser already holds, so the TTL is what bounds how long a withdrawn file stays reachable.
+const PUBLIC_MEDIA_CACHE_TTL_SECONDS = 3600;
 
 export function publicMediaCacheControlHeader(): string {
-  return `public, max-age=${PUBLIC_MEDIA_CACHE_TTL_SECONDS}, immutable`;
+  return `public, max-age=${PUBLIC_MEDIA_CACHE_TTL_SECONDS}`;
 }
 
-// Deleting media is rare but real (§14 supports it) — without this, a deleted file would keep
-// being served from the edge cache for up to a year.
+// Clears both public representations of one item: the file and its metadata.
 export async function invalidatePublicMediaCache(id: string): Promise<void> {
   const cache = caches.default;
-  await cache.delete(publicCacheKey(`/api/v1/public/media/${id}/file`));
+  await Promise.all([
+    cache.delete(publicCacheKey(`/api/v1/public/media/${id}`)),
+    cache.delete(publicCacheKey(`/api/v1/public/media/${id}/file`)),
+  ]);
 }
 
 // A media folder's public listing (routes/public/media.ts's GET .../media/folders/:slug) is
