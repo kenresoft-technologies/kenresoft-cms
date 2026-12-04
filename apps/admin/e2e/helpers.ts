@@ -8,7 +8,7 @@ export const OWNER = { name: 'E2E Admin', email: 'e2e-owner@kenresoft.test' };
 // Every test gets its own rate-limit bucket (lib/client-ip.ts's trusted-proxy headers), so the
 // suite's many sign-ins don't trip the real 10-per-minute auth limit.
 export const test = base.extend({
-  context: async ({ context }, use) => {
+  context: async ({ context }, provide) => {
     await context.route(`${API_URL}/api/v1/auth/**`, async (route) => {
       await route.continue({
         headers: {
@@ -19,7 +19,7 @@ export const test = base.extend({
       });
     });
     const ip = `10.${randomInt(255)}.${randomInt(255)}.${randomInt(255)}`;
-    await use(context);
+    await provide(context);
   },
 });
 
