@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, lt, or, webhookDeliveries, webhooks } from '@kenresoft-cms/database';
+import { and, asc, desc, eq, isNull, lt, or, webhookDeliveries, webhooks } from '@kenresoft-cms/database';
 import type { Database, NewWebhook, NewWebhookDelivery, Webhook, WebhookDelivery } from '@kenresoft-cms/database';
 import type { UpdateWebhookInput } from '@kenresoft-cms/contracts';
 
@@ -66,15 +66,40 @@ export async function recordWebhookDelivery(
 }
 
 // Joined so a retry has the webhook's current url/secret to hand — both may have changed (or
-// the webhook may have been disabled) since the original failed attempt.
+// the webhook may have been disabled) since the original failed attempt. Oldest first and bounded,
+// so one run can never exceed a Worker invocation's subrequest budget.
 export async function listDeliveriesToRetry(
   db: Database,
   maxAttempts: number,
+  limit: number,
 ): Promise<Array<{ delivery: WebhookDelivery; webhook: Webhook }>> {
   const rows = await db
     .select({ delivery: webhookDeliveries, webhook: webhooks })
     .from(webhookDeliveries)
     .innerJoin(webhooks, eq(webhookDeliveries.webhookId, webhooks.id))
-    .where(and(eq(webhookDeliveries.success, false), lt(webhookDeliveries.attempt, maxAttempts), eq(webhooks.enabled, true)));
+    .where(
+      and(
+        eq(webhookDeliveries.success, false),
+        isNull(webhookDeliveries.retriedAt),
+        lt(webhookDeliveries.attempt, maxAttempts),
+        eq(webhooks.enabled, true),
+      ),
+    )
+    .orderBy(asc(webhookDeliveries.createdAt))
+    .limit(limit);
   return rows;
+}
+
+// A single conditional update, so two overlapping runs can't both retry the same attempt.
+export async function claimDeliveryForRetry(db: Database, id: string): Promise<boolean> {
+  const rows = await db
+    .update(webhookDeliveries)
+    .set({ retriedAt: new Date() })
+    .where(and(eq(webhookDeliveries.id, id), isNull(webhookDeliveries.retriedAt)))
+    .returning({ id: webhookDeliveries.id });
+  return rows.length > 0;
+}
+
+export async function deleteWebhookDeliveriesBefore(db: Database, cutoff: Date): Promise<void> {
+  await db.delete(webhookDeliveries).where(lt(webhookDeliveries.createdAt, cutoff));
 }

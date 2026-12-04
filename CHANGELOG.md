@@ -12,6 +12,13 @@ the next release will contain.
 
 ## Unreleased
 
+### Fixed
+
+- A failed webhook delivery was retried on every 5-minute run without end, and the retries multiplied. Each
+  event is now attempted at most five times. Updating stops any existing backlog (old failures stay in the log
+  but are not resent), and delivery log rows older than 30 days are removed. Needs the database migration that
+  `pnpm run update` applies.
+
 ## [0.12.2] - 2026-10-23
 
 ### Changed
