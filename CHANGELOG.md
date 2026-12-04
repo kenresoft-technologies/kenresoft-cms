@@ -15,7 +15,7 @@ the next release will contain.
 ### Changed
 
 - Dependency updates, including better-auth 1.7.29, Hono 4.13.23, zod 4.6, React Router 8.5, Astro 7.4 and
-  Wrangler 4.171, to clear most security advisories. No action needed beyond `pnpm run update`.
+  Wrangler 4.171, to clear most security advisories. The `npm create` starter is updated in `@kenresoft-cms/create` 0.3.5. No action needed beyond `pnpm run update`.
 
 ### Security
 
@@ -30,6 +30,7 @@ the next release will contain.
 
 - The Dashboard and Settings now say when they fail to load and offer a retry, instead of showing an empty
   page or blank settings forms.
+- Page header buttons, including Upload media, wrap on narrow screens instead of being cut off.
 - The public entry list is returned in a stable order (oldest first).
 - A failed webhook delivery was retried on every 5-minute run without end, and the retries multiplied. Each
   event is now attempted at most five times. Updating stops any existing backlog (old failures stay in the log
