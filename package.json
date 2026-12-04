@@ -22,16 +22,22 @@
     "release": "node scripts/release.mjs"
   },
   "devDependencies": {
-    "wrangler": "^4.129.0"
+    "wrangler": "^4.171.0"
   },
   "pnpm": {
     "overrides": {
       "qs": "^6.16.0",
       "esbuild": "^0.28.1",
       "miniflare>undici": "^7.29.0",
-      "sharp": "^0.35.4",
-      "ws": "^8.21.0",
-      "js-yaml": "^4.3.2"
+      "sharp": "^0.35.5",
+      "ws": "^8.23.0",
+      "js-yaml": "^4.3.2",
+      "fast-uri@3": "^3.1.7",
+      "brace-expansion@5": "^5.0.11",
+      "proxy-addr@2": "^2.0.8",
+      "body-parser@2": "^2.4.0",
+      "undici@8": "^8.12.2",
+      "cross-spawn@7": "^7.1.0"
     }
   }
 }

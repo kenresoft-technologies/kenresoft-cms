@@ -11,13 +11,13 @@
     "typecheck": "astro check"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.3.0",
+    "@astrojs/cloudflare": "^14.4.10",
     "@kenresoft-cms/astro": "workspace:*",
-    "astro": "^7.3.1"
+    "astro": "^7.4.14"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
     "typescript": "^5.9.3",
-    "wrangler": "^4.129.0"
+    "wrangler": "^4.171.0"
   }
 }

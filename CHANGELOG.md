@@ -12,6 +12,11 @@ the next release will contain.
 
 ## Unreleased
 
+### Changed
+
+- Dependency updates, including better-auth 1.7.29, Hono 4.13.23, zod 4.6, React Router 8.5, Astro 7.4 and
+  Wrangler 4.171, to clear most security advisories. No action needed beyond `pnpm run update`.
+
 ### Security
 
 - The Users CSV export now neutralises spreadsheet formulas in names and emails.
