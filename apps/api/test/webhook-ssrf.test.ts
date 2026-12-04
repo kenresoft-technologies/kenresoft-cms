@@ -17,6 +17,14 @@ describe('isBlockedWebhookHost (pure unit tests)', () => {
     expect(isBlockedWebhookHost('::1')).toBe(true);
   });
 
+  it('blocks the forms URL parsing produces for the same private destinations', () => {
+    for (const url of ['http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/', 'http://[64:ff9b::10.0.0.1]/', 'http://localhost./', 'http://100.64.0.1/']) {
+      expect(checkWebhookUrl(url, false).ok, url).toBe(false);
+    }
+    expect(checkWebhookUrl('http://[::ffff:8.8.8.8]/', false).ok).toBe(true);
+    expect(checkWebhookUrl('http://100.128.0.1/', false).ok).toBe(true);
+  });
+
   it('blocks RFC1918 private ranges', () => {
     expect(isBlockedWebhookHost('10.0.0.1')).toBe(true);
     expect(isBlockedWebhookHost('10.255.255.255')).toBe(true);

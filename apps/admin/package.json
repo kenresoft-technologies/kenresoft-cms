@@ -1,6 +1,6 @@
 {
   "name": "@kenresoft-cms/admin",
-  "version": "0.12.2",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -34,7 +34,7 @@
     "@tiptap/extension-text-align": "^3.31.0",
     "@tiptap/react": "^3.31.0",
     "@tiptap/starter-kit": "^3.31.0",
-    "better-auth": "1.7.2",
+    "better-auth": "1.7.29",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -46,7 +46,7 @@
     "radix-ui": "^1.6.7",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-router": "^8.3.0",
+    "react-router": "^8.5.3",
     "recharts": "3.8.0",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.6.0",
@@ -78,6 +78,6 @@
     "typescript-eslint": "^8.68.0",
     "vite": "^8.2.4",
     "vitest": "^4.1.11",
-    "wrangler": "^4.129.0"
+    "wrangler": "^4.171.0"
   }
 }

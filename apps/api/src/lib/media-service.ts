@@ -114,7 +114,7 @@ export async function deleteMediaFile(db: Database, bucket: R2Bucket, id: string
   await bucket.delete(row.key);
   await deleteMedia(db, row.id);
   // Without this, a deleted file would keep being served from the public route's edge cache for
-  // up to a year (lib/public-cache.ts's media TTL).
+  // up to an hour (lib/public-cache.ts's media TTL).
   await invalidatePublicMediaCache(row.id);
 
   return row;

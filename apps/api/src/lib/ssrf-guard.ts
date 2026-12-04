@@ -21,6 +21,7 @@ function isPrivateOrReservedIPv4(host: string): boolean {
   if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
   if (a === 192 && b === 168) return true; // RFC1918
   if (a === 169 && b === 254) return true; // link-local, includes cloud metadata (169.254.169.254)
+  if (a === 100 && b >= 64 && b <= 127) return true; // carrier-grade NAT (RFC6598)
   if (a === 0) return true; // "this network" / unspecified
   if (a >= 224 && a <= 239) return true; // multicast
   if (a >= 240) return true; // reserved
@@ -38,6 +39,14 @@ function isPrivateOrReservedIPv6(host: string): boolean {
   // IPv4-mapped/compatible addresses (::ffff:127.0.0.1, ::127.0.0.1) — check the embedded IPv4.
   const embeddedIPv4 = /(?:^|:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(normalized);
   if (embeddedIPv4?.[1] && isPrivateOrReservedIPv4(embeddedIPv4[1])) return true;
+  // URL parsing rewrites those to hex ([::ffff:127.0.0.1] becomes [::ffff:7f00:1]), and NAT64
+  // (64:ff9b::/96) embeds an IPv4 address the same way.
+  const hex = /^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalized);
+  if (hex) {
+    const high = parseInt(hex[1]!, 16);
+    const low = parseInt(hex[2]!, 16);
+    if (isPrivateOrReservedIPv4(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`)) return true;
+  }
   return false;
 }
 
@@ -48,7 +57,8 @@ function isPrivateOrReservedIPv6(host: string): boolean {
 const BLOCKED_HOSTNAMES = new Set(['localhost', 'metadata.google.internal', 'metadata.internal']);
 
 export function isBlockedWebhookHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
+  // A trailing dot is the same host ("localhost."), so it must not slip past the name checks.
+  const host = hostname.toLowerCase().replace(/\.+$/, '');
   if (BLOCKED_HOSTNAMES.has(host) || host.endsWith('.localhost')) return true;
   if (IPV4_PATTERN.test(host)) return isPrivateOrReservedIPv4(host);
   if (host.includes(':')) return isPrivateOrReservedIPv6(host);

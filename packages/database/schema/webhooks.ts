@@ -54,11 +54,17 @@ export const webhookDeliveries = sqliteTable(
     responseStatus: integer('response_status'),
     success: integer('success', { mode: 'boolean' }).notNull().default(false),
     attempt: integer('attempt').notNull().default(1),
+    // Set once a failed attempt has been picked up for retry, so it is never picked up again: the
+    // retry is its own row, and only that newest row can be retried next.
+    retriedAt: integer('retried_at', { mode: 'timestamp' }),
     createdAt: integer('created_at', { mode: 'timestamp' })
       .notNull()
       .default(sql`(unixepoch())`),
   },
-  (table) => [index('webhook_deliveries_webhook_id_idx').on(table.webhookId)],
+  (table) => [
+    index('webhook_deliveries_webhook_id_idx').on(table.webhookId),
+    index('webhook_deliveries_retry_idx').on(table.success, table.retriedAt),
+  ],
 );
 
 export type Webhook = typeof webhooks.$inferSelect;

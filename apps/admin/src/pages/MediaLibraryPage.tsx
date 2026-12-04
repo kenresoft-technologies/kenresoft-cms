@@ -785,7 +785,7 @@ export function MediaLibraryPage() {
         title="Media"
         description="Images available to use across your content."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setManagingFolders(true)}>
               <FolderCog />
               Manage folders

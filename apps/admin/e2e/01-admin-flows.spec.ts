@@ -1,33 +1,20 @@
-import { test, expect } from '@playwright/test';
+import { e2eSql } from './db.mjs';
+import { API_URL, expect, OWNER, PASSWORD, signIn, signOut, test } from './helpers';
 
-// Numbered so this file runs before 02-login.spec.ts under the default single-worker,
-// non-parallel config (playwright.config.ts) — it depends on being the very first signup
-// against the freshly-reset local D1 (e2e/setup.mjs) to become the deployment's admin
-// (docs/ARCHITECTURE.md §10), which content-type and form creation both require.
-const API_URL = 'http://localhost:8788';
-const ownerEmail = `e2e-owner-${Date.now()}@kenresoft.test`;
-
+// Numbered so this file runs first (single worker, playwright.config.ts): it creates the
+// deployment's owner, which 02-login.spec.ts signs in as.
 test.describe.configure({ mode: 'serial' });
 
-test.describe('admin flows (admin)', () => {
-  test.beforeAll(async ({ browser }) => {
-    const page = await browser.newPage();
-    await page.goto('/login');
-    await page.getByRole('button', { name: 'Create an account' }).click();
-    await page.getByLabel('Name').fill('E2E Admin');
-    await page.getByLabel('Email').fill(ownerEmail);
-    await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
-    await page.getByRole('button', { name: 'Create account' }).click();
-    await page.waitForURL('/');
-    await page.close();
+test.describe('admin flows (owner)', () => {
+  test.beforeAll(async ({ request }) => {
+    const response = await request.post(`${API_URL}/api/v1/system/bootstrap/complete`, {
+      data: { token: 'e2e-bootstrap-token', email: OWNER.email, password: PASSWORD, name: OWNER.name },
+    });
+    expect(response.status()).toBe(201);
   });
 
   test('creates a content type, adds a field, and publishes an entry', async ({ page }) => {
-    await page.goto('/login');
-    await page.getByLabel('Email').fill(ownerEmail);
-    await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.waitForURL('/');
+    await signIn(page);
 
     await page.goto('/content-types');
     await page.getByRole('button', { name: 'New content type' }).click();
@@ -36,9 +23,8 @@ test.describe('admin flows (admin)', () => {
     await page.getByRole('button', { name: 'Create content type' }).click();
     await expect(page.getByText('Content type created')).toBeVisible();
 
-    // Rows navigate via DataTable's onRowClick, not a real <a> — the name cell is a plain span.
-    await page.getByRole('row', { name: /E2E Blog Post/ }).click();
-    await page.waitForURL(/\/content-types\/[^/]+$/);
+    // Creating one lands on its schema editor.
+    await page.waitForURL(/\/content-types\/[^/]+\/schema$/);
 
     await page.getByRole('button', { name: 'Add field' }).click();
     await page.getByLabel('Name', { exact: true }).fill('title');
@@ -71,28 +57,25 @@ test.describe('admin flows (admin)', () => {
     await page.getByLabel('Name', { exact: true }).fill('E2E Blog Post (renamed)');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText('Content type updated')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'E2E Blog Post (renamed)' })).toBeVisible();
+    await expect(page.getByText('E2E Blog Post (renamed)').first()).toBeVisible();
 
-    await page.getByRole('link', { name: 'View entries' }).click();
+    await page.getByRole('tab', { name: 'Entries' }).click();
     await page.getByRole('link', { name: 'New entry' }).click();
 
     await page.getByLabel('Slug', { exact: true }).fill('e2e-hello-world');
-    await page.getByLabel('Title').fill('Hello from Playwright');
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Hello from Playwright');
     await page.getByRole('button', { name: 'Save & publish' }).click();
 
-    // save() always navigates back to the entries list (EntryEditorPage.tsx), never staying
-    // on the editor — the published status is asserted there, on the new row.
-    await page.waitForURL(/\/content-types\/[^/]+\/entries$/);
+    // A new entry stays open in its own editor; the published status is asserted on the list.
+    await expect(page.getByText('Entry created')).toBeVisible();
+    await page.waitForURL(/\/entries\/(?!new)[^/]+$/);
+    await page.goto(page.url().replace(/\/entries\/[^/]+$/, ''));
     const row = page.getByRole('row', { name: /e2e-hello-world/ });
     await expect(row.getByText('published')).toBeVisible();
   });
 
   test('creates a form, adds a field, and sees a public submission in the inbox', async ({ page, request }) => {
-    await page.goto('/login');
-    await page.getByLabel('Email').fill(ownerEmail);
-    await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.waitForURL('/');
+    await signIn(page);
 
     await page.goto('/forms');
     await page.getByRole('button', { name: 'New form' }).click();
@@ -124,11 +107,7 @@ test.describe('admin flows (admin)', () => {
   });
 
   test('adds a user with a temporary password, then removes them', async ({ page }) => {
-    await page.goto('/login');
-    await page.getByLabel('Email').fill(ownerEmail);
-    await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.waitForURL('/');
+    await signIn(page);
 
     const inviteeEmail = `e2e-invitee-${Date.now()}@kenresoft.test`;
 
@@ -151,24 +130,16 @@ test.describe('admin flows (admin)', () => {
     // The actual bug report this covers: sign out of the admin session, then sign in through
     // the real login UI as the just-created user with the copied temporary password — not just
     // asserting the password's shape, or that the API accepts it directly.
-    await page.getByRole('button', { name: 'E2E Admin' }).click();
-    await page.getByRole('menuitem', { name: 'Sign out' }).click();
-    await page.waitForURL('/login');
+    await signOut(page, OWNER.name);
 
-    await page.getByLabel('Email').fill(inviteeEmail);
-    await page.getByLabel('Password', { exact: true }).fill(temporaryPassword);
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.waitForURL('/', { timeout: 10_000 });
-    await expect(page.getByRole('button', { name: 'E2E Invitee' })).toBeVisible();
+    // Stands in for clicking the emailed verification link, which sign-in requires.
+    e2eSql(`UPDATE user SET email_verified = 1 WHERE email = '${inviteeEmail}'`);
+    await signIn(page, inviteeEmail, temporaryPassword);
+    await expect(page.getByRole('button', { name: /^[A-Z]{1,2} E2E Invitee$/ })).toBeVisible();
 
-    // Back to the admin to clean up.
-    await page.getByRole('button', { name: 'E2E Invitee' }).click();
-    await page.getByRole('menuitem', { name: 'Sign out' }).click();
-    await page.waitForURL('/login');
-    await page.getByLabel('Email').fill(ownerEmail);
-    await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.waitForURL('/');
+    // Back to the owner to clean up.
+    await signOut(page, 'E2E Invitee');
+    await signIn(page);
 
     await page.goto('/users');
     await expect(inviteeRow).toBeVisible();
@@ -182,11 +153,7 @@ test.describe('admin flows (admin)', () => {
     page,
     request,
   }) => {
-    await page.goto('/login');
-    await page.getByLabel('Email').fill(ownerEmail);
-    await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.waitForURL('/');
+    await signIn(page);
 
     await page.goto('/global-variables');
     await page.getByRole('button', { name: 'New variable' }).click();
@@ -212,11 +179,7 @@ test.describe('admin flows (admin)', () => {
   });
 
   test('creates a form from the Examples template with its fields pre-added', async ({ page }) => {
-    await page.goto('/login');
-    await page.getByLabel('Email').fill(ownerEmail);
-    await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.waitForURL('/');
+    await signIn(page);
 
     await page.goto('/forms');
     await page.getByRole('button', { name: 'Examples' }).click();

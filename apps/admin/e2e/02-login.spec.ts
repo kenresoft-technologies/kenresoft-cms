@@ -1,38 +1,17 @@
-import { test, expect } from '@playwright/test';
+import { expect, OWNER, signIn, signOut, test } from './helpers';
 
-// Runs after 01-admin-flows.spec.ts (file-order, see that file's comment) — deliberately
-// signs up its OWN fresh user rather than reusing the admin from that file, since this test
-// only cares about the sign-in/sign-out UX and doesn't need any particular role.
-const email = `e2e-user-${Date.now()}@kenresoft.test`;
-const name = 'E2E User';
-const password = 'correct horse battery staple';
-
-test('signs up, lands on the dashboard showing the user, then signs out back to /login', async ({ page }) => {
-  await page.goto('/login');
-
-  await page.getByRole('button', { name: 'Create an account' }).click();
-  await page.getByLabel('Name').fill(name);
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Create account' }).click();
-
-  await page.waitForURL('/');
-
-  // The sidebar shows name-or-email (falls back to email once no name is set) — the Profile
-  // page always shows the real email explicitly, which is the more honest assertion target.
+// Runs after 01-admin-flows.spec.ts, which creates the owner account used here.
+test('signs in, shows the user on their profile, then signs out back to /login', async ({ page }) => {
+  await signIn(page);
   await page.goto('/profile');
-  await expect(page.getByLabel('Email')).toHaveValue(email);
-
-  await page.getByRole('button', { name }).click();
-  await page.getByRole('menuitem', { name: 'Sign out' }).click();
-
-  await page.waitForURL('/login');
+  await expect(page.locator('#profile-email')).toHaveValue(OWNER.email);
+  await signOut(page, OWNER.name);
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
 test('rejects a wrong password with a visible error, not a stuck spinner', async ({ page }) => {
   await page.goto('/login');
-  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Email').fill(OWNER.email);
   await page.getByLabel('Password', { exact: true }).fill('definitely the wrong password');
   await page.getByRole('button', { name: 'Sign in' }).click();
 
