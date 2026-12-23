@@ -124,9 +124,21 @@ async function performCheckout(
 
   // Re-verified live at checkout time, not trusted from whenever each item was added to the
   // cart — a product/variant can be unpublished/archived at any point in between.
-  const unavailable = items.filter(({ product, variant }) => product.status !== 'published' || (variant && variant.status !== 'active'));
+  const unavailable = items.filter(
+    ({ item, product, variant }) => product.status !== 'published' || (variant && variant.status !== 'active') || item.quantity < 1,
+  );
   if (unavailable.length > 0) {
     return { status: 400, body: { error: `No longer available: ${unavailable.map(({ product }) => product.name).join(', ')}` } };
+  }
+
+  // The total is a plain sum recorded in the cart's currency, so a product whose currency was changed
+  // after it was added would be charged at the wrong value.
+  const otherCurrency = items.filter(({ product }) => product.currency !== cart.currency);
+  if (otherCurrency.length > 0) {
+    return {
+      status: 400,
+      body: { error: `Not priced in ${cart.currency} like the rest of the cart: ${otherCurrency.map(({ product }) => product.name).join(', ')}` },
+    };
   }
 
   const result = await createOrder(ctx.db, {
@@ -141,6 +153,9 @@ async function performCheckout(
   });
 
   if (!result.ok) {
+    if (result.error === 'cart_already_used') {
+      return { status: 400, body: { error: 'This cart has already been checked out' } };
+    }
     return { status: 400, body: { error: `Out of stock: ${result.unavailable.map((entry) => entry.productName).join(', ')}` } };
   }
 
@@ -161,7 +176,7 @@ checkoutRoutes.openapi(
       201: { description: 'The created order.', content: { 'application/json': { schema: orderSchema } } },
       400: {
         description:
-          'An empty cart, a missing email/name for a guest checkout, an item no longer available, insufficient stock, or a missing Idempotency-Key header.',
+          'An empty cart, a missing email/name for a guest checkout, an item no longer available or priced in another currency, insufficient stock, a cart that was already checked out, or a missing Idempotency-Key header.',
         content: { 'application/json': { schema: errorSchema } },
       },
       409: {

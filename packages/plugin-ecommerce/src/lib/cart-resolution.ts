@@ -2,7 +2,6 @@ import type { PluginPublicContext } from '@kenresoft-cms/plugin-sdk';
 import type { Context } from 'hono';
 import type { PluginCommerceCart } from '@kenresoft-cms/database';
 
-import type { CommerceConfig } from '../config-schema';
 import { getGuestCartId, getCustomerFromRequest, clearGuestCartCookie } from './customer-session';
 import { getCustomerCart, getGuestCart, mergeGuestCartIntoCustomerCart } from '../repository/carts';
 
@@ -20,8 +19,7 @@ export async function resolveExistingCart(c: Context, ctx: PluginPublicContext):
   if (customer) {
     const guestCartId = getGuestCartId(c);
     if (guestCartId) {
-      const config = (await ctx.config.get()) as CommerceConfig;
-      await mergeGuestCartIntoCustomerCart(ctx.db, guestCartId, customer.id, config.defaultCurrency);
+      await mergeGuestCartIntoCustomerCart(ctx.db, guestCartId, customer.id);
       clearGuestCartCookie(c);
     }
     const cart = await getCustomerCart(ctx.db, customer.id);
