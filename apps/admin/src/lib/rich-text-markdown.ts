@@ -35,6 +35,13 @@ turndownService.escape = (text: string) =>
     .replace(/&(?=#?[a-z0-9]+;)/gi, '&amp;')
     .replace(/</g, '&lt;');
 
+// Setting innerHTML on an element of this page would already load its images and run their onerror
+// handlers, attached or not, so pasted HTML could act as the signed-in editor before the editor's
+// own schema ever got to drop it. A parsed document is inert: no scripts, handlers or requests.
+function parseInert(html: string): HTMLElement {
+  return new DOMParser().parseFromString(`<!doctype html><body>${html}`, 'text/html').body;
+}
+
 // turndown-plugin-gfm's taskListItems rule only fires for a checkbox that's both a *direct*
 // child of <li> and immediately followed by inline text (the flat shape a plain markdown
 // parser produces) — Tiptap's TaskItem instead nests the checkbox inside a <label> and wraps
@@ -45,8 +52,7 @@ turndownService.escape = (text: string) =>
 // div's first paragraph so its text sits directly under <li> right after the checkbox, and
 // keep any further content (extra paragraphs, nested lists for sub-items) as later children.
 function flattenTaskListHtml(html: string): string {
-  const container = document.createElement('div');
-  container.innerHTML = html;
+  const container = parseInert(html);
   flattenTaskItems(container);
   return container.innerHTML;
 }
@@ -84,8 +90,7 @@ function flattenTaskItems(container: HTMLElement): void {
 // the checkbox, taking the state from data-checked). A no-op for content without a checklist.
 export function toStoredRichTextHtml(html: string): string {
   if (!html.includes('data-type="taskList"')) return html;
-  const container = document.createElement('div');
-  container.innerHTML = html;
+  const container = parseInert(html);
   flattenTaskItems(container);
   for (const list of container.querySelectorAll('ul[data-type="taskList"]')) {
     list.setAttribute('style', 'list-style: none');
@@ -159,8 +164,7 @@ function normalizeList(list: Element): void {
 
 export function normalizeTaskListHtml(html: string): string {
   if (!html || !/type=["']?checkbox/i.test(html)) return html;
-  const container = document.createElement('div');
-  container.innerHTML = html;
+  const container = parseInert(html);
   // Innermost lists first, so replacing an outer list never detaches one still to be visited.
   for (const list of [...container.querySelectorAll('ul, ol')].reverse()) normalizeList(list);
   return container.innerHTML;
@@ -173,8 +177,7 @@ export function normalizeTaskListHtml(html: string): string {
 // - marked ends every fenced code block's text with "\n", which Tiptap keeps as a trailing
 //   blank line inside the block, growing by one line each round trip.
 function fixUpBlockShapes(html: string): string {
-  const container = document.createElement('div');
-  container.innerHTML = html;
+  const container = parseInert(html);
 
   for (const paragraph of container.querySelectorAll('p')) {
     const images = paragraph.querySelectorAll(':scope > img');
