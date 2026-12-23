@@ -16,13 +16,14 @@ import { getContentTypeById } from '../../repositories/content-types';
 import {
   createEntryFolder,
   deleteEntryFolder,
+  getEntriesByIds,
   getEntryFolderById,
   getEntryFolderByName,
   listEntryFoldersForContentType,
   moveEntriesToFolder,
   updateEntryFolder,
 } from '../../repositories/entry-folders';
-import { getEntryById, listEntriesWithContentType } from '../../repositories/entries';
+import { listEntriesWithContentType } from '../../repositories/entries';
 import type { Bindings } from '../../lib/env';
 import type { AuthedVariables } from '../../middleware/require-session';
 import type { Entry as DbEntry, EntryFolder as DbEntryFolder } from '@kenresoft-cms/database';
@@ -173,8 +174,7 @@ entryFoldersRoute.openapi(
     const db = getDb(c);
     const user = c.get('user');
 
-    const entriesToMove = await Promise.all(entryIds.map((id) => getEntryById(db, id)));
-    const existing = entriesToMove.filter((entry): entry is DbEntry => entry !== undefined);
+    const existing = await getEntriesByIds(db, [...new Set(entryIds)]);
 
     if (folderId !== null) {
       const folder = await getEntryFolderById(db, folderId);
@@ -290,8 +290,10 @@ entryFoldersRoute.openapi(
       }
     }
 
-    if (input.name && input.name !== existing.name) {
-      const collision = await getEntryFolderByName(db, existing.contentTypeId, nextParentId, input.name);
+    // Moving a folder can collide with a name just as renaming it can.
+    const nextName = input.name ?? existing.name;
+    if (nextName !== existing.name || nextParentId !== existing.parentId) {
+      const collision = await getEntryFolderByName(db, existing.contentTypeId, nextParentId, nextName);
       if (collision && collision.id !== id) {
         return c.json({ error: 'A folder with that name already exists here' }, 400);
       }

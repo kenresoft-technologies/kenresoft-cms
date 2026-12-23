@@ -49,7 +49,8 @@ export async function countUnusedRecoveryCodes(db: Database, userId: string): Pr
 }
 
 // Single-use: the matched row is deleted (not just marked used) so the table only ever holds
-// codes that still work, matching the password-reset token's delete-on-consume pattern. Scans
+// codes that still work, matching the password-reset token's delete-on-consume pattern — including
+// that the code only counts for the request that actually deleted it. Scans
 // every unused code for this user rather than looking one up directly, comparing each through
 // constantTimeEqual — the per-user code count is small (10) so this is cheap, and no
 // individual code's timing stands out.
@@ -59,8 +60,11 @@ export async function consumeRecoveryCode(db: Database, userId: string, code: st
 
   for (const candidate of candidates) {
     if (constantTimeEqual(candidate.codeHash, codeHash)) {
-      await db.delete(recoveryCode).where(eq(recoveryCode.id, candidate.id));
-      return true;
+      const deleted = await db
+        .delete(recoveryCode)
+        .where(eq(recoveryCode.id, candidate.id))
+        .returning({ id: recoveryCode.id });
+      return deleted.length > 0;
     }
   }
 

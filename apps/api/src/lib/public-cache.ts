@@ -16,6 +16,31 @@ export function publicCacheKey(pathname: string): Request {
   return new Request(`${CACHE_KEY_ORIGIN}${pathname}`, { method: 'GET' });
 }
 
+// The paths a request may be cached under, and the ones every purge clears, all come from the
+// functions below, so a stored copy can always be found again.
+export function publicEntryPaths(contentTypeSlug: string, entrySlug?: string): string[] {
+  const list = `/api/v1/public/${contentTypeSlug}`;
+  return [list, `${list}?featured=true`, ...(entrySlug === undefined ? [] : [`${list}/${entrySlug}`])];
+}
+
+export const PUBLIC_PAGES_PATH = '/api/v1/public/pages';
+
+export function publicPagePath(route: string): string {
+  return `${PUBLIC_PAGES_PATH}/by-route?route=${encodeURIComponent(route)}`;
+}
+
+// The one cache path for a public GET whose only meaningful query parameter is `param` (null when
+// it takes none), or null when the request must not be cached. Anything else in the query string (a tracking tag, a
+// `?t=` cache-buster) or an escaped path would store an extra copy that no purge knows about and
+// that would keep serving old content, so those requests always get a fresh answer instead.
+export function cacheablePath(url: URL, param: string | null): string | null {
+  if (url.pathname.includes('%')) return null;
+  const entries = [...url.searchParams];
+  if (entries.length === 0) return url.pathname;
+  if (entries.length > 1 || entries[0]![0] !== param) return null;
+  return `${url.pathname}?${param}=${encodeURIComponent(entries[0]![1])}`;
+}
+
 export function publicCacheControlHeader(): string {
   return `public, max-age=${PUBLIC_CACHE_TTL_SECONDS}`;
 }
@@ -28,14 +53,7 @@ export async function invalidatePublicEntryCache(
   entrySlug: string,
 ): Promise<void> {
   const cache = caches.default;
-  await Promise.all([
-    cache.delete(publicCacheKey(`/api/v1/public/${contentTypeSlug}`)),
-    // The list route caches per query string (routes/public/content.ts), and `featured=true` is
-    // the only query it accepts. Without this, featuring or un-featuring an entry took up to the
-    // full TTL to show up in a site's featured list.
-    cache.delete(publicCacheKey(`/api/v1/public/${contentTypeSlug}?featured=true`)),
-    cache.delete(publicCacheKey(`/api/v1/public/${contentTypeSlug}/${entrySlug}`)),
-  ]);
+  await Promise.all(publicEntryPaths(contentTypeSlug, entrySlug).map((path) => cache.delete(publicCacheKey(path))));
 }
 
 // A file's bytes never change (§14), but its visibility and alt text can, and it can be deleted.
@@ -81,14 +99,12 @@ export async function invalidatePublicRoutePatternsCache(): Promise<void> {
 
 // Phase 3 of the schema-driven frontend work (docs/SITE_BUILDER.md §8) — called from every Page
 // write route and the scheduled sweep, for the route's current value AND (on a rename) its
-// previous value, since either could otherwise keep serving a stale cached response. The
-// by-route key must match exactly what routes/public/pages.ts's cache middleware stores it
-// under (path + query string), not just the path.
+// previous value, since either could otherwise keep serving a stale cached response.
 export async function invalidatePublicPageCache(route: string): Promise<void> {
   const cache = caches.default;
   await Promise.all([
-    cache.delete(publicCacheKey('/api/v1/public/pages')),
-    cache.delete(publicCacheKey(`/api/v1/public/pages/by-route?route=${encodeURIComponent(route)}`)),
+    cache.delete(publicCacheKey(PUBLIC_PAGES_PATH)),
+    cache.delete(publicCacheKey(publicPagePath(route))),
   ]);
 }
 

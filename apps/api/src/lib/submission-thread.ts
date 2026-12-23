@@ -1,5 +1,6 @@
 import type { Database, Form, FormSubmission, FormSubmissionReply, Media } from '@kenresoft-cms/database';
 
+import { attachmentDisposition } from './content-disposition';
 import { getEmailSender } from './email';
 import { prepareTemplatedEmail, sendPreparedEmail } from './email-templates/send';
 import type { Bindings } from './env';
@@ -107,7 +108,7 @@ export async function mediaDownloadResponse(bucket: R2Bucket, media: Media, file
   return new Response(object.body, {
     headers: {
       'Content-Type': media.contentType,
-      'Content-Disposition': `attachment; filename="${filename.replace(/["\\\r\n]/g, '')}"`,
+      'Content-Disposition': attachmentDisposition(filename),
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     },

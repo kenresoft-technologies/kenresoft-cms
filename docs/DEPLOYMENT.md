@@ -686,7 +686,8 @@ pnpm run rename-worker -- --target admin --name my-new-admin-name
 It checks the new name isn't already taken by an unrelated Worker in your account first (same
 `checkWorkerOwnership()` check `update`/`setup` use above), asks you to confirm before doing
 anything, deploys the new Worker and updates every cross-reference, then asks whether to delete
-the now-unused old Worker. Left in place by default if you say no, deletable later yourself with
+the now-unused old Worker. If the renamed Worker has a custom domain connected in its `wrangler.toml`,
+the domain moves to the new Worker, and `BETTER_AUTH_URL` or `ADMIN_URL` keeps using it. Left in place by default if you say no, deletable later yourself with
 `wrangler delete <old-name>`.
 
 ## Backups and recovery

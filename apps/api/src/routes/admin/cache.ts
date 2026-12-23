@@ -6,8 +6,13 @@ import { getDb } from '../../lib/db';
 import { createOpenApiApp } from '../../lib/openapi';
 import { requireRole } from '../../middleware/require-role';
 import { purgeAllPublicCache } from '../../lib/cache-purge';
-import { listEntriesWithContentType } from '../../repositories/entries';
+import { PUBLIC_PAGES_PATH, publicEntryPaths, publicPagePath } from '../../lib/public-cache';
+import { listContentTypes } from '../../repositories/content-types';
+import { listPublishedEntrySlugs } from '../../repositories/entries';
 import { listMedia } from '../../repositories/media';
+import { listMediaFolders } from '../../repositories/media-folders';
+import { listPublishedPages } from '../../repositories/pages';
+import { listReusableBlocks } from '../../repositories/reusable-blocks';
 import type { Bindings } from '../../lib/env';
 import type { AuthedVariables } from '../../middleware/require-session';
 
@@ -23,22 +28,32 @@ function toCachePurgeJobStatus(job: CachePurgeJob) {
 }
 
 // There's no way to enumerate what's actually sitting in Cloudflare's edge Cache API (no list
-// operation exists for it), so this doesn't claim to — it re-derives every key the app could
-// ever have written (one list key per content type with a published entry, one detail key per
-// published entry, one per media file) the same way every write path already does, and queues
-// each for deletion. A key that was never actually cached is just a no-op delete, not an error.
+// operation exists for it), so this doesn't claim to — it re-derives every key the public routes
+// can currently store (lib/public-cache.ts) and queues each for deletion. A content type's lists
+// are included even with nothing published, since "empty" is cached too. A key that was never
+// actually cached is just a no-op delete, not an error.
 async function computeFullSweepPurgePaths(db: Database): Promise<string[]> {
-  const [allEntries, allMedia] = await Promise.all([listEntriesWithContentType(db), listMedia(db)]);
-  const paths = new Set<string>();
-  for (const entry of allEntries) {
-    if (entry.status !== 'published') continue;
-    paths.add(`/api/v1/public/${entry.contentTypeSlug}`);
-    paths.add(`/api/v1/public/${entry.contentTypeSlug}/${entry.slug}`);
-  }
-  for (const item of allMedia) {
-    paths.add(`/api/v1/public/media/${item.id}/file`);
-  }
-  return Array.from(paths);
+  const [contentTypes, entries, pages, media, folders, blocks] = await Promise.all([
+    listContentTypes(db),
+    listPublishedEntrySlugs(db),
+    listPublishedPages(db),
+    listMedia(db),
+    listMediaFolders(db),
+    listReusableBlocks(db),
+  ]);
+  return Array.from(
+    new Set([
+      '/api/v1/public/global-variables',
+      '/api/v1/public/route-patterns',
+      PUBLIC_PAGES_PATH,
+      ...contentTypes.flatMap((type) => publicEntryPaths(type.slug)),
+      ...pages.map((page) => publicPagePath(page.route)),
+      ...entries.flatMap((entry) => publicEntryPaths(entry.contentTypeSlug, entry.slug)),
+      ...blocks.map((block) => `/api/v1/public/reusable-blocks/${block.id}`),
+      ...folders.map((folder) => `/api/v1/public/media/folders/${folder.slug}`),
+      ...media.flatMap((item) => [`/api/v1/public/media/${item.id}`, `/api/v1/public/media/${item.id}/file`]),
+    ]),
+  );
 }
 
 // Admin-only, same tier as content-type/form creation. Processes one bounded batch of the

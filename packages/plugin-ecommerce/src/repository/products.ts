@@ -1,4 +1,4 @@
-import { and, desc, eq, pluginCommerceProducts } from '@kenresoft-cms/database';
+import { and, desc, eq, ne, pluginCommerceProducts } from '@kenresoft-cms/database';
 import type { Database, NewPluginCommerceProduct, PluginCommerceProduct } from '@kenresoft-cms/database';
 
 type ProductWritable = Pick<
@@ -47,6 +47,15 @@ export function getPublishedProductBySlug(db: Database, slug: string): Promise<P
   return db.query.pluginCommerceProducts.findFirst({
     where: and(eq(pluginCommerceProducts.slug, slug), eq(pluginCommerceProducts.status, 'published')),
   });
+}
+
+// The slug column has no unique constraint, so this check is what keeps an address unambiguous.
+export async function isProductSlugTaken(db: Database, slug: string, exceptId = ''): Promise<boolean> {
+  const row = await db.query.pluginCommerceProducts.findFirst({
+    where: and(eq(pluginCommerceProducts.slug, slug), ne(pluginCommerceProducts.id, exceptId)),
+    columns: { id: true },
+  });
+  return Boolean(row);
 }
 
 export async function createProduct(db: Database, input: ProductWritable): Promise<PluginCommerceProduct> {

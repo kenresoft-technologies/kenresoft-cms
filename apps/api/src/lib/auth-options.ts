@@ -106,11 +106,13 @@ export const authOptions = {
       },
       // Deliberately input: false — staff-only context set through the admin API
       // (routes/admin/users.ts's PATCH .../notes), never through this client-facing endpoint, so
-      // the account owner themselves can never read or write it via updateUser.
+      // the account owner themselves can never write it via updateUser. returned: false keeps it out
+      // of every better-auth response (get-session, sign-in, ...), all of which go to that owner.
       internalNotes: {
         type: 'string',
         required: false,
         input: false,
+        returned: false,
       },
     },
   },

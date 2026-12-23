@@ -17,6 +17,25 @@ function sanitizeText(value: string): string {
   return value.replace(/[<>]/g, '').trim();
 }
 
+// A browser submits every input, including the ones left empty, so an empty (or whitespace-only)
+// value means "not answered" — not an answer that happens to be invalid, and not the number 0 or
+// the year 1970 that coercion would make of it. A checkbox is different: empty means unticked.
+function isBlank(field: FormField, value: unknown): boolean {
+  if (field.fieldType === 'checkbox') return false;
+  return value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+}
+
+// z.coerce.boolean() alone calls every non-empty string true, "false" included.
+const UNTICKED = new Set(['', 'false', '0', 'off']);
+
+const REQUIRED = 'This field is required';
+
+function textSchema(maxLength: number, required: boolean): z.ZodTypeAny {
+  const text = z.string().max(maxLength).transform(sanitizeText);
+  // Checked after sanitizing: "<>" is not an answer either.
+  return required ? text.refine((value) => value.length > 0, REQUIRED) : text;
+}
+
 function schemaForField(field: FormField): z.ZodTypeAny {
   let base: z.ZodTypeAny;
 
@@ -36,7 +55,10 @@ function schemaForField(field: FormField): z.ZodTypeAny {
       base = z.coerce.number();
       break;
     case 'checkbox':
-      base = z.coerce.boolean();
+      base = z.preprocess(
+        (value) => (typeof value === 'string' ? !UNTICKED.has(value.trim().toLowerCase()) : value),
+        z.coerce.boolean(),
+      );
       break;
     case 'date':
       base = z.coerce.date();
@@ -46,15 +68,15 @@ function schemaForField(field: FormField): z.ZodTypeAny {
       base =
         Array.isArray(options) && options.length > 0 && options.every((o) => typeof o === 'string')
           ? z.enum(options as [string, ...string[]])
-          : z.string().min(1).max(500).transform(sanitizeText);
+          : textSchema(500, field.required);
       break;
     }
     case 'textarea':
-      base = z.string().min(1).max(5000).transform(sanitizeText);
+      base = textSchema(5000, field.required);
       break;
     case 'text':
     default:
-      base = z.string().min(1).max(500).transform(sanitizeText);
+      base = textSchema(500, field.required);
   }
 
   return field.required ? base : base.optional();
@@ -95,14 +117,19 @@ export async function validateSubmission(
   const fileFields = fields.filter((field) => field.fieldType === 'file');
 
   const shape: Record<string, z.ZodTypeAny> = {};
+  const issues: { path: PropertyKey[]; message: string }[] = [];
+  const answers = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : null;
   for (const field of textFields) {
+    if (answers && isBlank(field, answers[field.name])) {
+      if (field.required) issues.push({ path: [field.name], message: REQUIRED });
+      continue; // Left out of the schema, so left out of the stored data too.
+    }
     shape[field.name] = schemaForField(field);
   }
   const result = z.object(shape).safeParse(input);
-
-  const issues: { path: PropertyKey[]; message: string }[] = result.success
-    ? []
-    : result.error.issues.map((issue) => ({ path: issue.path, message: issue.message }));
+  if (!result.success) {
+    issues.push(...result.error.issues.map((issue) => ({ path: issue.path, message: issue.message })));
+  }
 
   const files: Record<string, ValidatedAttachment> = {};
   for (const field of fileFields) {

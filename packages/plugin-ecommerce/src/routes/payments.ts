@@ -388,7 +388,8 @@ paymentsRoutes.openapi(
     }
 
     const current = await getOrderById(ctx.db, orderId);
-    return c.json({ orderStatus: current!.status, paid: current!.status !== 'pending' }, 200);
+    const paid = current!.status === 'paid' || current!.status === 'fulfilled';
+    return c.json({ orderStatus: current!.status, paid }, 200);
   },
 );
 

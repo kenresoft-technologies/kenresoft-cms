@@ -22,7 +22,8 @@ export interface ListAuditLogFilters {
   limit?: number | undefined;
   offset?: number | undefined;
   // Set for every viewer who isn't the Owner: the Owner must not be discoverable by anyone else,
-  // so rows where the Owner is the actor, or the target of a user-directed action, are left out.
+  // so rows where the Owner is the actor, the target of a user-directed action, or named by the
+  // email a sign-in attempt was made with, are left out.
   hideOwner?: boolean | undefined;
 }
 
@@ -37,7 +38,8 @@ export function listAuditLog(db: Database, filters: ListAuditLogFilters = {}): P
     filters.to ? lte(auditLog.createdAt, filters.to) : undefined,
     filters.hideOwner
       ? sql`(${auditLog.actorUserId} is null or ${auditLog.actorUserId} not in (select id from user where role = 'owner'))
-          and not (${auditLog.targetType} = 'user' and ${auditLog.targetId} in (select id from user where role = 'owner'))`
+          and not (coalesce(${auditLog.targetType}, '') = 'user' and coalesce(${auditLog.targetId}, '') in (select id from user where role = 'owner'))
+          and coalesce(lower(${auditLog.actorLabel}), '') not in (select lower(email) from user where role = 'owner')`
       : undefined,
   ].filter((condition) => condition !== undefined);
 

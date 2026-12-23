@@ -10,6 +10,7 @@ import {
 import type { Webhook, WebhookDelivery, WebhookWithSecret } from '@kenresoft-cms/contracts';
 import { z } from 'zod';
 
+import { recordAudit } from '../../lib/audit';
 import { getDb } from '../../lib/db';
 import { checkWebhookUrl } from '../../lib/ssrf-guard';
 import { generateWebhookSecret } from '../../lib/webhooks';
@@ -65,6 +66,12 @@ function toDelivery(row: DbWebhookDelivery): WebhookDelivery {
     attempt: row.attempt,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+// What the audit log records about a webhook. Only the host: the rest of the address often holds the
+// receiver's own secret token.
+function auditDetails(webhook: DbWebhook): Record<string, unknown> {
+  return { host: new URL(webhook.url).host, events: webhook.events, enabled: webhook.enabled };
 }
 
 webhooksRoute.openapi(
@@ -129,6 +136,13 @@ webhooksRoute.openapi(
       allowPrivateDestinations: input.allowPrivateDestinations ?? false,
       secret: generateWebhookSecret(),
     });
+    await recordAudit(db, {
+      actorUserId: c.get('user').id,
+      action: 'webhook.created',
+      targetType: 'webhook',
+      targetId: created.id,
+      metadata: auditDetails(created),
+    });
     return c.json(toWebhookWithSecret(created), 201);
   },
 );
@@ -180,6 +194,13 @@ webhooksRoute.openapi(
     }
 
     const updated = await updateWebhook(db, id, input);
+    await recordAudit(db, {
+      actorUserId: c.get('user').id,
+      action: 'webhook.updated',
+      targetType: 'webhook',
+      targetId: id,
+      metadata: auditDetails(updated!),
+    });
     return c.json(toWebhook(updated!), 200);
   },
 );
@@ -213,6 +234,13 @@ webhooksRoute.openapi(
     }
 
     const updated = await regenerateWebhookSecret(db, id, generateWebhookSecret());
+    await recordAudit(db, {
+      actorUserId: c.get('user').id,
+      action: 'webhook.secret_regenerated',
+      targetType: 'webhook',
+      targetId: id,
+      metadata: auditDetails(updated!),
+    });
     return c.json(toWebhookWithSecret(updated!), 200);
   },
 );
@@ -275,6 +303,13 @@ webhooksRoute.openapi(
     }
 
     await deleteWebhook(db, id);
+    await recordAudit(db, {
+      actorUserId: c.get('user').id,
+      action: 'webhook.deleted',
+      targetType: 'webhook',
+      targetId: id,
+      metadata: auditDetails(existing),
+    });
     return c.body(null, 204);
   },
 );

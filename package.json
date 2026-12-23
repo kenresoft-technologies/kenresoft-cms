@@ -1,6 +1,6 @@
 {
   "name": "kenresoft-cms",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "description": "Cloudflare-native, API-first, reusable CMS. Single-site-per-deployment, self-hostable.",
   "license": "MIT",
@@ -26,7 +26,7 @@
   },
   "pnpm": {
     "overrides": {
-      "qs": "^6.16.0",
+      "qs": "^6.16.1",
       "esbuild": "^0.28.1",
       "miniflare>undici": "^7.29.0",
       "sharp": "^0.35.5",
@@ -37,7 +37,9 @@
       "proxy-addr@2": "^2.0.8",
       "body-parser@2": "^2.4.0",
       "undici@8": "^8.12.2",
-      "cross-spawn@7": "^7.1.0"
+      "cross-spawn@7": "^7.1.0",
+      "css-what@7": "^8.1.0",
+      "minimatch@10": "^11.0.8"
     }
   }
 }

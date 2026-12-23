@@ -1287,8 +1287,9 @@ their changes reflected promptly instead of waiting out a TTL.
 number of subrequests it may make — `cache.delete()` counts against this the same as `fetch()`
 — 50 per invocation on Cloudflare's Free plan, 10,000+ on Paid. A single entry/media write only
 ever needs 1–2 cache-key deletes and stays a direct, synchronous call, but three call sites need
-an unbounded number of them: the manual "Purge Cache" admin action (one list-key per content
-type plus one detail-key per published entry plus one per media file), a bulk entry import (file
+an unbounded number of them: the manual "Purge Cache" admin action (every kind of cached public
+response: entry lists and details, pages, reusable blocks, media files and metadata, media
+folders, global variables, structured settings and route patterns), a bulk entry import (file
 size is caller-controlled), and the scheduled auto-publish sweep (however many entries have a
 due `publishAt` in one 5-minute tick). All three enqueue their cache keys into a `cache_purge_
 jobs` D1 table instead of invalidating them all in one `Promise.all()` — `apps/api/src/lib/
@@ -1300,7 +1301,8 @@ catalog finishes in that same request), and once more per tick from the existing
 Trigger (`index.ts`'s `scheduled` handler) to keep draining anything left over. A job's `cursor`
 column makes this resumable by construction — re-running a batch that already ran (say, after a
 mid-batch throw) is always safe, since deleting an already-deleted or never-cached key is a
-harmless no-op. This is a bounded-batching architecture, not a Free-vs-Paid code path: nothing
+harmless no-op. A public request with a query parameter the route doesn't know is answered without
+the cache, so there is never a cached variant that a purge can't name. This is a bounded-batching architecture, not a Free-vs-Paid code path: nothing
 here ever checks which plan a deployment is on, and a Paid deployment gets faster convergence
 purely by raising the one `CACHE_PURGE_BATCH_SIZE` constant, never by a different mechanism.
 

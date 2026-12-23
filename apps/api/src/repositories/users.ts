@@ -9,6 +9,7 @@ import {
   pluginCommerceCustomerProfiles,
   pluginCommerceOrders,
   session,
+  sql,
   user,
 } from '@kenresoft-cms/database';
 import { USER_ROLES } from '@kenresoft-cms/contracts';
@@ -138,8 +139,9 @@ export async function getUserVisibleTo(db: Database, id: string, viewer: UserVie
   return target;
 }
 
+// People type their address with any letter case; better-auth itself signs them in regardless.
 export function getUserByEmail(db: Database, email: string) {
-  return db.query.user.findFirst({ where: eq(user.email, email) });
+  return db.query.user.findFirst({ where: eq(sql`lower(${user.email})`, email.trim().toLowerCase()) });
 }
 
 // "Guardian" = owner or admin — either can manage users, so either is enough to keep the

@@ -5,7 +5,14 @@ import type { PluginCommerceProduct, PluginCommerceProductImage, PluginCommerceP
 
 import { getCategoryById } from '../repository/categories';
 import { createProductImage, deleteProductImage, getImageById, listImagesForProduct } from '../repository/images';
-import { createProduct, deleteProduct, getProductById, listProducts, updateProduct } from '../repository/products';
+import {
+  createProduct,
+  deleteProduct,
+  getProductById,
+  isProductSlugTaken,
+  listProducts,
+  updateProduct,
+} from '../repository/products';
 import { createVariant, deleteVariant, getVariantById, listVariantsForProduct, updateVariant } from '../repository/variants';
 
 export const productsRoutes = createPluginOpenApiApp<{ Bindings: PluginBindings; Variables: PluginVariables }>();
@@ -31,6 +38,12 @@ const productSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
 });
+
+const slugTaken = {
+  description: 'Another product already uses that slug.',
+  content: { 'application/json': { schema: notFoundSchema } },
+};
+const SLUG_TAKEN = 'That slug is already in use by another product';
 
 const createProductSchema = z.object({
   name: z.string().min(1),
@@ -174,6 +187,7 @@ productsRoutes.openapi(
     request: { body: { content: { 'application/json': { schema: createProductSchema } } } },
     responses: {
       201: { description: 'The created product.', content: { 'application/json': { schema: productSchema } } },
+      409: slugTaken,
       400: {
         description: 'categoryId does not reference a real category.',
         content: { 'application/json': { schema: notFoundSchema } },
@@ -187,6 +201,8 @@ productsRoutes.openapi(
     if (input.categoryId && !(await getCategoryById(ctx.db, input.categoryId))) {
       return c.json({ error: 'No category with that id' }, 400);
     }
+
+    if (await isProductSlugTaken(ctx.db, input.slug)) return c.json({ error: SLUG_TAKEN }, 409);
 
     const row = await createProduct(ctx.db, {
       name: input.name,
@@ -244,6 +260,7 @@ productsRoutes.openapi(
     },
     responses: {
       200: { description: 'The updated product.', content: { 'application/json': { schema: productSchema } } },
+      409: slugTaken,
       400: {
         description: 'categoryId does not reference a real category.',
         content: { 'application/json': { schema: notFoundSchema } },
@@ -262,6 +279,11 @@ productsRoutes.openapi(
     }
     if (input.categoryId && !(await getCategoryById(ctx.db, input.categoryId))) {
       return c.json({ error: 'No category with that id' }, 400);
+    }
+
+    // Only a changed slug is checked, so products that already share one stay editable.
+    if (input.slug !== undefined && input.slug !== existing.slug && (await isProductSlugTaken(ctx.db, input.slug, id))) {
+      return c.json({ error: SLUG_TAKEN }, 409);
     }
 
     const row = await updateProduct(ctx.db, id, input);

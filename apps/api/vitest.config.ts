@@ -80,7 +80,8 @@ export default defineConfig(async () => {
       // CI failures from 7 files to 2, and the one remaining non-race failure was a plain
       // `Test timed out in 5000ms` on an otherwise-passing request. Real requests taking longer
       // under CI resource pressure isn't a bug to chase; give them realistic headroom instead.
-      testTimeout: 20000,
+      // startInFreshRateLimitWindow (test/helpers/rate-limit.ts) can use up 10s of this on its own.
+      testTimeout: 30000,
       hookTimeout: 20000,
     },
   };

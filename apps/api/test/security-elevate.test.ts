@@ -1,3 +1,4 @@
+import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
 // Calling better-auth's `api.verifyPassword()` directly (a server-side call, not through
@@ -22,14 +23,37 @@ vi.mock('../src/lib/auth', () => ({
 
 const { securityRoute } = await import('../src/routes/admin/security');
 
-describe('POST /security/elevate (mocked better-auth)', () => {
-  it('returns 403 without touching the session when the password is wrong', async () => {
-    const response = await securityRoute.request('/elevate', {
+// The route as an authenticated user reaches it.
+function elevate(limit: (options: { key: string }) => Promise<{ success: boolean }>) {
+  const app = new Hono<{ Variables: { user: { id: string } } }>();
+  app.use('*', async (c, next) => {
+    c.set('user', { id: 'user-1' });
+    await next();
+  });
+  app.route('/', securityRoute);
+  return app.request(
+    '/elevate',
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: 'definitely wrong' }),
-    });
+    },
+    { AUTH_RATE_LIMITER: { limit } },
+  );
+}
+
+describe('POST /security/elevate (mocked better-auth)', () => {
+  it('returns 403 without touching the session when the password is wrong', async () => {
+    const response = await elevate(async () => ({ success: true }));
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: 'Incorrect password' });
+  });
+
+  it('stops password guessing once the account has used up its attempts', async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    const response = await elevate(limit);
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual({ error: 'Too many attempts. Please wait a minute and try again.' });
+    expect(limit).toHaveBeenCalledWith({ key: 'elevate:user-1' });
   });
 });

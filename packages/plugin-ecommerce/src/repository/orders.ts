@@ -5,6 +5,7 @@ import {
   eq,
   gte,
   sql,
+  pluginCommerceCartItems,
   pluginCommerceCarts,
   pluginCommerceOrderItems,
   pluginCommerceOrders,
@@ -80,7 +81,10 @@ export type CreateOrderResult =
       ok: false;
       error: 'out_of_stock';
       unavailable: Array<{ productId: string; variantId: string; productName: string }>;
-    };
+    }
+  // Another checkout (a second tab, or a double click that made a new idempotency key) already
+  // turned this cart into an order.
+  | { ok: false; error: 'cart_already_used' };
 
 type BatchStatement = Parameters<Database['batch']>[0][number];
 
@@ -205,6 +209,15 @@ export async function createOrder(db: Database, input: CreateOrderInput): Promis
         quantity: entry.item.quantity,
       }),
     ),
+    // The cart must still exist: this insert breaks cart_items' own foreign key if another checkout
+    // already used the cart up, which aborts the whole batch, so one cart can never become two
+    // orders. The row itself never outlives the batch — the cart delete below cascades to it.
+    db.insert(pluginCommerceCartItems).values({
+      cartId: input.cartId,
+      productId: input.items[0]!.product.id,
+      variantId: null,
+      quantity: 1,
+    }),
     // Relies on cart_items' own onDelete: 'cascade' FK to plugin_commerce_carts — the same
     // single-delete pattern repository/carts.ts's clearCart already uses.
     db.delete(pluginCommerceCarts).where(eq(pluginCommerceCarts.id, input.cartId)),
@@ -223,6 +236,10 @@ export async function createOrder(db: Database, input: CreateOrderInput): Promis
     const existing = await db.query.pluginCommerceOrders.findFirst({ where: eq(pluginCommerceOrders.idempotencyKey, input.idempotencyKey) });
     if (existing) {
       return { ok: true, order: existing };
+    }
+    const cart = await db.query.pluginCommerceCarts.findFirst({ where: eq(pluginCommerceCarts.id, input.cartId) });
+    if (!cart) {
+      return { ok: false, error: 'cart_already_used' };
     }
     // No order exists for this key after all — this was a genuinely unexpected failure, not the
     // anticipated idempotency-key conflict. Surface it rather than silently misreporting it as
@@ -293,9 +310,12 @@ export async function updateOrderStatus(db: Database, orderId: string, nextStatu
     return { ok: false, error: 'invalid_transition' };
   }
 
-  const statements: BatchStatement[] = [
-    db.update(pluginCommerceOrders).set({ status: nextStatus, updatedAt: new Date() }).where(eq(pluginCommerceOrders.id, orderId)),
-  ];
+  // Every statement only applies while the order still has the status checked above. The payment
+  // webhook or a second staff member can change it in between, and an unconditional write would then
+  // cancel an order that was just paid, or put the same units back in stock twice. The restock runs
+  // first because it reads the status the last statement replaces.
+  const statements: BatchStatement[] = [];
+  const statusUnchanged = sql`exists (select 1 from ${pluginCommerceOrders} where ${pluginCommerceOrders.id} = ${orderId} and ${pluginCommerceOrders.status} = ${order.status})`;
 
   if (RESTOCKING_STATUSES.includes(nextStatus)) {
     const items = await listOrderItems(db, orderId);
@@ -305,12 +325,20 @@ export async function updateOrderStatus(db: Database, orderId: string, nextStatu
         db
           .update(pluginCommerceProductVariants)
           .set({ stockQty: sql`${pluginCommerceProductVariants.stockQty} + ${item.quantity}`, updatedAt: new Date() })
-          .where(eq(pluginCommerceProductVariants.id, item.variantId)),
+          .where(and(eq(pluginCommerceProductVariants.id, item.variantId), statusUnchanged)),
       );
     }
   }
 
-  await db.batch(statements as [BatchStatement, ...BatchStatement[]]);
-  const updated = await getOrderById(db, orderId);
-  return { ok: true, order: updated! };
+  statements.push(
+    db
+      .update(pluginCommerceOrders)
+      .set({ status: nextStatus, updatedAt: new Date() })
+      .where(and(eq(pluginCommerceOrders.id, orderId), eq(pluginCommerceOrders.status, order.status)))
+      .returning(),
+  );
+
+  const results = (await db.batch(statements as [BatchStatement, ...BatchStatement[]])) as unknown as PluginCommerceOrder[][];
+  const updated = results.at(-1)?.[0];
+  return updated ? { ok: true, order: updated } : { ok: false, error: 'invalid_transition' };
 }

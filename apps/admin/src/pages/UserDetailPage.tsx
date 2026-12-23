@@ -185,7 +185,8 @@ export function UserDetailPage() {
             </CardContent>
           </Card>
 
-          <InternalNotesCard userId={user.id} initialNotes={user.internalNotes} />
+          {/* Your own note is left out of the API's answer, so an editor here would look empty. */}
+          {user.id === session?.user.id ? null : <InternalNotesCard userId={user.id} initialNotes={user.internalNotes} />}
         </div>
 
         <div className="flex flex-col gap-4">

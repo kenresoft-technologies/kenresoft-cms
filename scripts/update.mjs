@@ -258,7 +258,10 @@ async function main() {
   const apiUrl = deployApi({ apiDir: API_DIR, wranglerTomlPath: WRANGLER_TOML_PATH });
   console.log(`\n✓ API redeployed: ${apiUrl}`);
 
-  const adminUrl = buildAndDeployAdmin({ repoRoot: REPO_ROOT, adminDir: ADMIN_DIR, apiUrl });
+  // deployApi() reports the *.workers.dev address whenever that is still enabled, even when the
+  // install uses a custom domain, so the admin app must not be built against it directly.
+  const adminApiUrl = resolveAdminApiUrl({ wranglerTomlPath: WRANGLER_TOML_PATH, deployedWorkerUrl: apiUrl });
+  const adminUrl = buildAndDeployAdmin({ repoRoot: REPO_ROOT, adminDir: ADMIN_DIR, apiUrl: adminApiUrl });
   console.log(`\n✓ Admin redeployed: ${adminUrl}`);
 
   console.log('\n✓ Update complete — no secrets, resources, or CORS config were touched.');

@@ -161,6 +161,7 @@ cartRoutes.openapi(
     request: { params: itemIdParamSchema, body: { content: { 'application/json': { schema: updateQuantitySchema } } } },
     responses: {
       200: { description: 'The updated cart.', content: { 'application/json': { schema: cartSchema } } },
+      400: { description: 'The variant is out of stock.', content: { 'application/json': { schema: errorSchema } } },
       404: { description: 'No such item in the caller’s own cart.', content: { 'application/json': { schema: errorSchema } } },
     },
   }),
@@ -173,7 +174,10 @@ cartRoutes.openapi(
       return c.json({ error: 'Item not found' }, 404);
     }
 
-    await updateItemQuantity(ctx.db, itemId, c.req.valid('json').quantity);
+    const updated = await updateItemQuantity(ctx.db, itemId, c.req.valid('json').quantity);
+    if (updated === null) {
+      return c.json({ error: 'This variant is out of stock' }, 400);
+    }
     return c.json(await serializeCart(ctx, cart), 200);
   },
 );

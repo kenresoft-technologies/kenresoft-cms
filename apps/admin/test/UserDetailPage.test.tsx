@@ -87,6 +87,18 @@ describe('UserDetailPage', () => {
     );
   });
 
+  it('offers internal notes for other accounts but not for your own', async () => {
+    useSessionMock.mockReturnValue({ data: { user: { id: 'u-1', role: 'admin', email: 'admin@example.test' } } });
+    const { unmount } = renderPage();
+    expect(await screen.findByText('Internal notes')).toBeInTheDocument();
+    unmount();
+
+    useSessionMock.mockReturnValue({ data: { user: { id: 'u-2', role: 'admin', email: 'editor@example.test' } } });
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Editor User', level: 1 })).toBeInTheDocument());
+    expect(screen.queryByText('Internal notes')).not.toBeInTheDocument();
+  });
+
   it('shows an explanation and a link back to Users for an unknown or inaccessible account', async () => {
     useSessionMock.mockReturnValue({ data: { user: { role: 'admin', email: 'admin@example.test' } } });
 

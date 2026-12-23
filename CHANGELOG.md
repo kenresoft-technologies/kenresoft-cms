@@ -12,6 +12,98 @@ the next release will contain.
 
 ## Unreleased
 
+## [0.14.0] - 2026-12-23
+
+No database migration and no configuration change. If your API uses a custom domain, read **Updating** under
+**Fixed** first.
+
+### Added
+
+- Creating, changing or deleting a webhook, and regenerating its secret, is now recorded in the Audit log. Only
+  the receiver's host is recorded, never the full address or the secret.
+
+### Changed
+
+- **Commerce slugs must be unique.** Creating a product or category with a slug another one already uses, or
+  renaming one onto it, is refused with 409. Products that already share a slug keep working and stay editable.
+- A category can no longer be placed inside itself, inside one of its own subcategories, or under a category
+  that does not exist (400).
+- `GET .../payments/orders/{id}/verify` answers `paid: true` only for a paid or fulfilled order. A cancelled or
+  refunded order used to answer `true` as well. If your storefront reads `paid`, check that it handles
+  `orderStatus: "cancelled"`.
+- Ownership can only be transferred to an account that has verified its email address. An unverified account
+  cannot sign in, so the deployment would have had no usable Owner.
+
+### Security
+
+- Internal notes about a user are no longer sent to that user. They were included in the user's own session
+  data, although the page says they never are.
+- Text pasted into the rich-text editor's Markdown view could run code in the editor's browser through an
+  image's error handler. It is now converted without being brought to life.
+- Confirming your password for a sensitive action is limited to 10 attempts a minute per account, like sign-in.
+- Authors, who cannot open form submissions, can no longer open a submission's private files through the media
+  API either.
+- A password-reset link or recovery code works exactly once, even if it is used twice at the same moment.
+- Admins can no longer find the Owner through failed sign-ins in the Audit log or by revoking one of the
+  Owner's sessions.
+- `@kenresoft-cms/astro` 0.10.1 encodes slugs and ids in the addresses it requests. Before, a slug taken from
+  the visitor's address, such as `../media/x`, could reach a different public endpoint of the CMS. Update it in your website with
+  `npx @kenresoft-cms/create astro --update`.
+- Dependency updates (Hono 4.13.28 and several indirect packages) clear every open security advisory.
+
+### Fixed
+
+**Updating**
+
+- `pnpm run update` built the admin against the API's `*.workers.dev` address on an install that uses a custom
+  API domain and still has `workers.dev` enabled, which could stop people signing in. It now keeps the
+  address the install is configured with. Your current `update` command still has this bug while it installs
+  this release, so if you use a custom API domain, run `pnpm run update` a second time afterwards.
+- `pnpm run rename-worker` replaced a connected custom domain with the new `*.workers.dev` address in
+  `BETTER_AUTH_URL` and in the links of account emails. It now keeps the domain.
+
+**Entries, pages and the public API**
+
+- An entry or page published by a schedule and then set back to Draft was published again within five minutes.
+- Saving an entry with a slug that is already used, restoring a revision whose slug has since been taken, or
+  choosing a folder that no longer exists gave a bare "Internal Server Error". These now answer 409 or 400 with
+  a message that says what is wrong. The same goes for duplicate slugs and names elsewhere, and any unexpected
+  error is now answered as JSON (`{ "error": "..." }`).
+- Renaming an entry left its old address readable for up to five minutes. The featured list
+  (`?featured=true`) also kept showing old content after an edit, import or scheduled publish.
+- Settings → Cache → Purge now clears everything the public API caches. It used to miss pages, reusable blocks,
+  global variables, route patterns, media folders and media details.
+- Importing entries now sends the published and unpublished webhooks, and refuses an invalid publish date.
+
+**Forms and email**
+
+- An optional field left empty no longer makes a submission fail (email, web address, dropdown) or store a
+  made-up value (0 for a number, 1 January 1970 for a date). It is left out. A required text field filled
+  with only spaces is refused.
+- A checkbox sent as `false`, `0` or `off` is stored as unticked.
+- Notification emails show the name of a submitted file instead of `[object Object]`, and a date
+  without a midnight time.
+- `&` and other special characters are no longer shown as `&amp;` in replies, or as codes such as `&#39;` in
+  email subjects.
+- Narrow borders and `max-width: 1px` no longer make an email image count as a tracking pixel and disappear.
+- Password reset, recovery codes and Add user recognise an email address whatever its letter case.
+
+**Media and files**
+
+- Moving more than about 100 media files or entries to a folder at once failed.
+- A submitted file whose name uses another script (for example `简历.pdf`) could not be downloaded.
+- Moving an entry folder next to another folder with the same name is refused, as renaming already was.
+
+**Commerce**
+
+- Cancelling an order twice at the same moment, or while its payment was being confirmed, could put its stock
+  back twice or cancel an order that had just been paid.
+- Checking out the same cart in two tabs could create two orders. The second is now refused.
+- Several cart requests sent at once right after signing in could duplicate the merged items.
+- Changing the quantity of a sold-out item stored a quantity of 0. It is now refused with 400.
+- A cart holding a product whose currency has changed since is refused at checkout, instead of adding the new
+  price up in the old currency.
+
 ## [0.13.0] - 2026-12-04
 
 ### Changed
