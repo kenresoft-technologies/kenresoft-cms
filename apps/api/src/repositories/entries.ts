@@ -2,6 +2,7 @@ import { and, asc, contentTypes, desc, entries, entryRevisions, eq, isNull, lte,
 import type { Database, Entry, EntryRevision, NewEntry } from '@kenresoft-cms/database';
 
 import { sanitizeEntryDataForType } from '../lib/entry-html';
+import { dropElapsedSchedule } from '../lib/publish-schedule';
 
 export interface EntryWithContentType extends Entry {
   contentTypeName: string;
@@ -20,12 +21,13 @@ type EntryWriteInput = {
   featured?: NewEntry['featured'] | undefined;
 };
 
-async function snapshotRevision(
+// Returned un-awaited so a caller can put it in the same D1 batch as the write it belongs to.
+function snapshotRevision(
   db: Database,
   entry: Pick<Entry, 'id' | 'slug' | 'status' | 'data'>,
   createdBy: string | null,
-): Promise<void> {
-  await db.insert(entryRevisions).values({
+) {
+  return db.insert(entryRevisions).values({
     entryId: entry.id,
     slug: entry.slug,
     status: entry.status,
@@ -220,6 +222,16 @@ export function listPublishedEntriesForContentType(
   });
 }
 
+// Every published entry's public address, for the "Purge cache" button — slugs only, so a large
+// site's content isn't loaded just to list its URLs.
+export function listPublishedEntrySlugs(db: Database): Promise<{ contentTypeSlug: string; slug: string }[]> {
+  return db
+    .select({ contentTypeSlug: contentTypes.slug, slug: entries.slug })
+    .from(entries)
+    .innerJoin(contentTypes, eq(entries.contentTypeId, contentTypes.id))
+    .where(eq(entries.status, 'published'));
+}
+
 export function getPublishedEntryBySlug(
   db: Database,
   contentTypeId: string,
@@ -238,8 +250,9 @@ export function getEntryById(db: Database, id: string): Promise<Entry | undefine
   return db.query.entries.findFirst({ where: eq(entries.id, id) });
 }
 
-// Snapshots the entry's current (about-to-be-overwritten) state as a revision before
-// applying the update, so there's always something to restore to (§13).
+// Snapshots the entry's current (about-to-be-overwritten) state as a revision, so there's always
+// something to restore to (§13). Both writes go in one D1 batch: an update that fails (a taken
+// slug, say) leaves no stray revision behind.
 export async function updateEntry(
   db: Database,
   id: string,
@@ -249,12 +262,11 @@ export async function updateEntry(
   const current = await db.query.entries.findFirst({ where: eq(entries.id, id) });
   if (!current) return undefined;
 
-  await snapshotRevision(db, current, updatedBy);
-
+  const snapshot = snapshotRevision(db, current, updatedBy);
   const update = db
     .update(entries)
     .set({
-      ...input,
+      ...dropElapsedSchedule(current, input),
       ...(input.data ? { data: await sanitizeEntryDataForType(db, current.contentTypeId, input.data) } : {}),
       updatedAt: new Date(),
     })
@@ -265,12 +277,12 @@ export async function updateEntry(
       where: eq(contentTypes.id, current.contentTypeId),
     });
     if (contentType?.singleFeatured) {
-      const [, updated] = await db.batch([unfeatureQuery(db, current.contentTypeId, id), update]);
+      const [, , updated] = await db.batch([snapshot, unfeatureQuery(db, current.contentTypeId, id), update]);
       return updated[0];
     }
   }
-  const [entry] = await update;
-  return entry;
+  const [, updated] = await db.batch([snapshot, update]);
+  return updated[0];
 }
 
 export async function deleteEntry(db: Database, id: string): Promise<boolean> {
@@ -282,6 +294,12 @@ export function listEntryRevisions(db: Database, entryId: string): Promise<Entry
   return db.query.entryRevisions.findMany({
     where: eq(entryRevisions.entryId, entryId),
     orderBy: desc(entryRevisions.createdAt),
+  });
+}
+
+export function getEntryRevision(db: Database, entryId: string, revisionId: string): Promise<EntryRevision | undefined> {
+  return db.query.entryRevisions.findFirst({
+    where: and(eq(entryRevisions.id, revisionId), eq(entryRevisions.entryId, entryId)),
   });
 }
 
@@ -298,9 +316,7 @@ export async function restoreEntryRevision(
   revisionId: string,
   restoredBy: string | null,
 ): Promise<Entry | undefined> {
-  const revision = await db.query.entryRevisions.findFirst({
-    where: and(eq(entryRevisions.id, revisionId), eq(entryRevisions.entryId, entryId)),
-  });
+  const revision = await getEntryRevision(db, entryId, revisionId);
   if (!revision) return undefined;
 
   return updateEntry(
@@ -312,20 +328,27 @@ export async function restoreEntryRevision(
 }
 
 // Scanned by the scheduled-publishing Cron Trigger (§13): draft entries whose publishAt has
-// elapsed. Goes through updateEntry (createdBy: null — no user initiated this) so each
-// auto-publish is itself snapshotted as a revision, same as any other write.
+// elapsed. Sweeps can overlap (the Cron Trigger and request traffic both run them), and an editor
+// can cancel or move a schedule mid-sweep, so "still a due draft" is part of each UPDATE itself:
+// only the sweep whose UPDATE matches publishes the entry, records the revision (createdBy: null —
+// no user initiated this) and returns it for webhooks and cache invalidation.
 export async function publishDueEntries(db: Database): Promise<Entry[]> {
-  const due = await db.query.entries.findMany({
-    where: and(eq(entries.status, 'draft'), lte(entries.publishAt, new Date())),
-  });
+  const isDue = () => and(eq(entries.status, 'draft'), lte(entries.publishAt, new Date()));
+  const due = await db.query.entries.findMany({ where: isDue() });
 
   const published: Entry[] = [];
   for (const entry of due) {
     // One entry that fails to publish must not stop the rest of the sweep; it stays a due draft
     // and is retried on the next run.
     try {
-      const updated = await updateEntry(db, entry.id, { status: 'published' }, null);
-      if (updated) published.push(updated);
+      const [updated] = await db
+        .update(entries)
+        .set({ status: 'published', updatedAt: new Date() })
+        .where(and(eq(entries.id, entry.id), isDue()))
+        .returning();
+      if (!updated) continue;
+      published.push(updated);
+      await snapshotRevision(db, entry, null);
     } catch (error) {
       console.error(`Scheduled publish failed for entry ${entry.id}:`, error);
     }

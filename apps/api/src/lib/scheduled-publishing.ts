@@ -3,6 +3,7 @@ import { createDb } from '@kenresoft-cms/database';
 import type { MiddlewareHandler } from 'hono';
 
 import { enqueueCachePurgePaths, processCachePurgeQueue } from './cache-purge';
+import { PUBLIC_PAGES_PATH, publicEntryPaths, publicPagePath } from './public-cache';
 import { dispatchWebhookEvent } from './webhooks';
 import { getContentTypeById } from '../repositories/content-types';
 import { publishDueEntries } from '../repositories/entries';
@@ -31,8 +32,7 @@ export async function runScheduledPublishing(db: Database, ctx: Ctx): Promise<vo
       for (const entry of published) {
         const contentType = await getContentTypeById(db, entry.contentTypeId);
         if (!contentType) continue;
-        paths.add(`/api/v1/public/${contentType.slug}`);
-        paths.add(`/api/v1/public/${contentType.slug}/${entry.slug}`);
+        for (const path of publicEntryPaths(contentType.slug, entry.slug)) paths.add(path);
       }
       if (paths.size > 0) await enqueueCachePurgePaths(db, Array.from(paths));
       for (const entry of published) {
@@ -52,9 +52,9 @@ export async function runScheduledPublishing(db: Database, ctx: Ctx): Promise<vo
     // Pages reuse this same sweep verbatim (docs/SITE_BUILDER.md §3.1/§13).
     const publishedPages = await publishDuePages(db);
     if (publishedPages.length > 0) {
-      const pagePaths = new Set<string>(['/api/v1/public/pages']);
+      const pagePaths = new Set<string>([PUBLIC_PAGES_PATH]);
       for (const page of publishedPages) {
-        pagePaths.add(`/api/v1/public/pages/by-route?route=${encodeURIComponent(page.route)}`);
+        pagePaths.add(publicPagePath(page.route));
       }
       await enqueueCachePurgePaths(db, Array.from(pagePaths));
     }

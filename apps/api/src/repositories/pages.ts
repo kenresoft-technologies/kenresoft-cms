@@ -2,6 +2,8 @@ import { and, desc, eq, lte, pages, pageRevisions } from '@kenresoft-cms/databas
 import { doesRoutePatternMatchLiteralRoute } from '@kenresoft-cms/contracts';
 import type { Database, EntryStatus, NewPage, Page, PageRevision } from '@kenresoft-cms/database';
 
+import { dropElapsedSchedule } from '../lib/publish-schedule';
+
 type PageWriteInput = {
   route?: NewPage['route'] | undefined;
   title?: NewPage['title'] | undefined;
@@ -12,12 +14,13 @@ type PageWriteInput = {
   publishAt?: NewPage['publishAt'] | undefined;
 };
 
-async function snapshotPageRevision(
+// Returned un-awaited so a caller can put it in the same D1 batch as the write it belongs to.
+function snapshotPageRevision(
   db: Database,
   page: Pick<Page, 'id' | 'title' | 'status' | 'blocks' | 'seo'>,
   createdBy: string | null,
-): Promise<void> {
-  await db.insert(pageRevisions).values({
+) {
+  return db.insert(pageRevisions).values({
     pageId: page.id,
     title: page.title,
     status: page.status,
@@ -89,14 +92,15 @@ export async function updatePage(
   const current = await db.query.pages.findFirst({ where: eq(pages.id, id) });
   if (!current) return undefined;
 
-  await snapshotPageRevision(db, current, updatedBy);
-
-  const [page] = await db
-    .update(pages)
-    .set({ ...input, updatedAt: new Date() })
-    .where(eq(pages.id, id))
-    .returning();
-  return page;
+  const [, updated] = await db.batch([
+    snapshotPageRevision(db, current, updatedBy),
+    db
+      .update(pages)
+      .set({ ...dropElapsedSchedule(current, input), updatedAt: new Date() })
+      .where(eq(pages.id, id))
+      .returning(),
+  ]);
+  return updated[0];
 }
 
 export async function deletePage(db: Database, id: string): Promise<boolean> {
@@ -132,19 +136,23 @@ export async function restorePageRevision(
   );
 }
 
-// Scanned by the same scheduled-publishing Cron Trigger as publishDueEntries (§3.1/§13) — goes
-// through updatePage (createdBy: null, no user initiated this) so each auto-publish is itself
-// snapshotted as a revision.
+// Scanned by the same scheduled-publishing Cron Trigger as publishDueEntries (§3.1/§13), and safe
+// to run twice at once for the same reason: see its comment in repositories/entries.ts.
 export async function publishDuePages(db: Database): Promise<Page[]> {
-  const due = await db.query.pages.findMany({
-    where: and(eq(pages.status, 'draft'), lte(pages.publishAt, new Date())),
-  });
+  const isDue = () => and(eq(pages.status, 'draft'), lte(pages.publishAt, new Date()));
+  const due = await db.query.pages.findMany({ where: isDue() });
 
   const published: Page[] = [];
   for (const page of due) {
     try {
-      const updated = await updatePage(db, page.id, { status: 'published' }, null);
-      if (updated) published.push(updated);
+      const [updated] = await db
+        .update(pages)
+        .set({ status: 'published', updatedAt: new Date() })
+        .where(and(eq(pages.id, page.id), isDue()))
+        .returning();
+      if (!updated) continue;
+      published.push(updated);
+      await snapshotPageRevision(db, page, null);
     } catch (error) {
       console.error(`Scheduled publish failed for page ${page.id}:`, error);
     }

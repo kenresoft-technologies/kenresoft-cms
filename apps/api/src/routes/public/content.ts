@@ -8,7 +8,7 @@ import type { RichTextFieldMap } from '../../lib/entry-html';
 import { getDb } from '../../lib/db';
 import type { Bindings } from '../../lib/env';
 import { createOpenApiApp } from '../../lib/openapi';
-import { publicCacheControlHeader, publicCacheKey } from '../../lib/public-cache';
+import { cacheablePath, publicCacheControlHeader, publicCacheKey } from '../../lib/public-cache';
 import { getContentTypeBySlug } from '../../repositories/content-types';
 import { getPublishedEntryBySlug, listPublishedEntriesForContentType } from '../../repositories/entries';
 import type { Entry as DbEntry } from '@kenresoft-cms/database';
@@ -41,12 +41,14 @@ function toEntry(row: DbEntry, richText: RichTextFieldMap): Entry {
 // stores a copy in the Cache API, it never changes what gets returned on a miss.
 publicContentRoute.get('*', async (c, next) => {
   const cache = caches.default;
+  // `featured` is the list route's only query parameter, and must not share a cached copy with
+  // the unfiltered list. This lookup runs before the route validates the query, but only an OK
+  // response is ever stored, so an invalid value never has a cached copy to match.
   const url = new URL(c.req.url);
-  // Includes the query string (matching routes/public/pages.ts's own precedent) — the list
-  // route's new ?featured=true filter would otherwise share a cache entry with the unfiltered
-  // list, since the entry point (§12) is a raw R2/D1-free Cache API lookup keyed only on what's
-  // passed in here, before the route's own query validation ever runs.
-  const cacheKey = publicCacheKey(url.pathname + url.search);
+  const isList = url.pathname.split('/').length === 5; // /api/v1/public/{contentType}
+  const path = cacheablePath(url, isList ? 'featured' : null);
+  if (path === null) return next();
+  const cacheKey = publicCacheKey(path);
 
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
