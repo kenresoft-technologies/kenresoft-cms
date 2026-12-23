@@ -11,7 +11,8 @@ import { countAttachmentsForMedia } from '../repositories/media-attachments';
 // context.ts) — a plugin never touches R2 or the media table directly, only this. Existing
 // callers (routes/admin/media.ts) verified unchanged against apps/api/test/media-routes.test.ts.
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const UPLOAD_SIZE_ERROR = `File must be between 1 byte and ${MAX_UPLOAD_BYTES} bytes`;
 
 export interface UploadMediaInput {
   bytes: Uint8Array;
@@ -62,7 +63,7 @@ export async function uploadMedia(
   input: UploadMediaInput,
 ): Promise<UploadMediaResult> {
   if (input.bytes.byteLength === 0 || input.bytes.byteLength > MAX_UPLOAD_BYTES) {
-    return { ok: false, error: `File must be between 1 byte and ${MAX_UPLOAD_BYTES} bytes` };
+    return { ok: false, error: UPLOAD_SIZE_ERROR };
   }
 
   const visibility = input.visibility ?? 'public';

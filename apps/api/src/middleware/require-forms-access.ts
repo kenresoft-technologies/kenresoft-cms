@@ -1,4 +1,5 @@
 import { roleAtLeast } from '@kenresoft-cms/contracts';
+import type { UserRole } from '@kenresoft-cms/contracts';
 import type { MiddlewareHandler } from 'hono';
 
 import type { Bindings } from '../lib/env';
@@ -15,13 +16,17 @@ import type { AuthedVariables } from './require-session';
 // Individual routes may still layer a stricter `requireRole('admin')`/`requireRole('admin',
 // 'editor')` on top of this for their own write gates — this only ever widens or narrows the
 // read/author boundary, never loosens an existing stricter route-level gate.
+export function canReadForms(role: UserRole): boolean {
+  return roleAtLeast(role, 'editor') || role === 'viewer';
+}
+
 export function requireFormsAccess(): MiddlewareHandler<{ Bindings: Bindings; Variables: AuthedVariables }> {
   return async (c, next) => {
     const role = c.get('user').role;
     if (roleAtLeast(role, 'editor')) {
       return next();
     }
-    if (role === 'viewer' && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
+    if (canReadForms(role) && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
       return next();
     }
     return c.json({ error: 'Forbidden' }, 403);

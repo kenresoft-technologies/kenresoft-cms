@@ -1,5 +1,7 @@
-import { and, asc, eq, entries, entryFolders, isNull } from '@kenresoft-cms/database';
+import { and, asc, eq, entries, entryFolders, inArray, isNull } from '@kenresoft-cms/database';
 import type { Database, Entry, EntryFolder, NewEntryFolder } from '@kenresoft-cms/database';
+
+import { chunk } from '../lib/chunk';
 
 export function listEntryFoldersForContentType(db: Database, contentTypeId: string): Promise<EntryFolder[]> {
   return db.query.entryFolders.findMany({
@@ -52,28 +54,26 @@ export async function deleteEntryFolder(db: Database, id: string): Promise<boole
   return Boolean(deleted);
 }
 
+export async function getEntriesByIds(db: Database, entryIds: string[]): Promise<Entry[]> {
+  const rows = await Promise.all(
+    chunk(entryIds).map((ids) => db.query.entries.findMany({ where: inArray(entries.id, ids) })),
+  );
+  return rows.flat();
+}
+
 // Bulk-move — moves every given entry into (or, with folderId null, out of) a folder in one
-// batch write. The caller is responsible for confirming every id actually belongs to the
+// atomic batch, as a handful of statements: one per entry would run into D1's limit on queries
+// per request long before the 500 entries moveEntriesSchema allows. The caller is responsible for confirming every id actually belongs to the
 // content type this folder belongs to before calling this (routes/admin/entry-folders.ts does).
 export async function moveEntriesToFolder(
   db: Database,
   entryIds: string[],
   folderId: string | null,
-): Promise<Entry[]> {
-  const rows: Entry[] = [];
-  // Sequential, not a single `WHERE id IN (...)` update — this project's other bulk-move
-  // (moveMediaSchema's own repository function) also writes one D1 statement at a time rather
-  // than assembling a giant IN-list, and entryIds is capped at 500 by moveEntriesSchema so this
-  // stays bounded.
-  for (const id of entryIds) {
-    const [row] = await db
-      .update(entries)
-      .set({ folderId, updatedAt: new Date() })
-      .where(eq(entries.id, id))
-      .returning();
-    if (row) rows.push(row);
-  }
-  return rows;
+): Promise<void> {
+  const [first, ...rest] = chunk(entryIds).map((ids) =>
+    db.update(entries).set({ folderId, updatedAt: new Date() }).where(inArray(entries.id, ids)),
+  );
+  if (first) await db.batch([first, ...rest]);
 }
 
 // A folder's full ancestor chain, root-first — backs breadcrumb rendering

@@ -16,11 +16,13 @@ import { getDb } from '../../lib/db';
 import { createOpenApiApp } from '../../lib/openapi';
 import { fetchExternalImage, searchPixabay } from '../../lib/external-media';
 import { resolvePixabayKey } from '../../lib/secret-store';
-import { deleteMediaFile, uploadMedia } from '../../lib/media-service';
+import { deleteMediaFile, MAX_UPLOAD_BYTES, UPLOAD_SIZE_ERROR, uploadMedia } from '../../lib/media-service';
 import { invalidatePublicMediaCache, invalidatePublicMediaFolderCache } from '../../lib/public-cache';
+import { canReadForms } from '../../middleware/require-forms-access';
 import { requireRole } from '../../middleware/require-role';
 import { getMediaFolderById } from '../../repositories/media-folders';
-import { getMediaById, listMedia, moveMediaToFolder, updateMedia } from '../../repositories/media';
+import { countAttachmentsForMedia } from '../../repositories/media-attachments';
+import { getMediaById, listFolderIdsOfMedia, listMedia, moveMediaToFolder, updateMedia } from '../../repositories/media';
 import type { Bindings } from '../../lib/env';
 import type { AuthedVariables } from '../../middleware/require-session';
 import type { Media as DbMedia } from '@kenresoft-cms/database';
@@ -124,6 +126,10 @@ mediaRoute.post('/', requireRole('admin', 'editor'), async (c) => {
   const file = form.get('file');
   if (!(file instanceof File)) {
     return c.json({ error: 'file field is required' }, 400);
+  }
+  // Refused before it is copied into memory; uploadMedia checks the real bytes again.
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return c.json({ error: UPLOAD_SIZE_ERROR }, 400);
   }
 
   const altTextRaw = form.get('altText');
@@ -288,6 +294,14 @@ mediaRoute.get('/:id/file', async (c) => {
   if (!row) {
     return c.json({ error: 'Media not found' }, 404);
   }
+  // A private file sent in through a form belongs to that submission, which an Author can't open
+  // (require-forms-access.ts), so it can't be reached around that rule by its media id either.
+  if (row.visibility === 'private' && !canReadForms(c.get('user').role)) {
+    const attachments = await countAttachmentsForMedia(db, row.id);
+    if (attachments.some((attachment) => attachment.ownerType.startsWith('form_submission'))) {
+      return c.json({ error: 'Media not found' }, 404);
+    }
+  }
 
   const object = await c.env.MEDIA_BUCKET.get(row.key);
   if (!object) {
@@ -419,12 +433,11 @@ mediaRoute.openapi(
 
     // Every source folder touched needs its public listing cache invalidated too, not just the
     // destination — fetched before the move so the "previous" folder is still known afterward.
-    const before = await Promise.all(mediaIds.map((id) => getMediaById(db, id)));
-    const sourceFolderIds = new Set(before.filter((row) => row?.folderId).map((row) => row!.folderId!));
+    const sourceFolderIds = await listFolderIdsOfMedia(db, mediaIds);
 
     const moved = await moveMediaToFolder(db, mediaIds, folderId);
 
-    const sourceFolders = await Promise.all(Array.from(sourceFolderIds).map((id) => getMediaFolderById(db, id)));
+    const sourceFolders = await Promise.all(sourceFolderIds.map((id) => getMediaFolderById(db, id)));
     await Promise.all(
       [...sourceFolders.filter((f) => f !== undefined), targetFolder].filter((f) => f !== null && f !== undefined).map((f) => invalidatePublicMediaFolderCache(f!.slug)),
     );

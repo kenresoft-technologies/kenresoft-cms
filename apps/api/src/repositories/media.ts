@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray, isNull, media } from '@kenresoft-cms/database';
 import type { Database, Media, MediaVisibility, NewMedia } from '@kenresoft-cms/database';
 
+import { chunk } from '../lib/chunk';
+
 export async function createMedia(
   db: Database,
   input: Pick<
@@ -67,9 +69,20 @@ export async function deleteMedia(db: Database, id: string): Promise<boolean> {
 }
 
 // Bulk-moves a set of media items into a folder (or back to unfiled, `folderId: null`) — the
-// Media Library's own multi-select "move to folder" action, backing a single UPDATE rather than
+// Media Library's own multi-select "move to folder" action, backing one atomic batch rather than
 // N per-item PATCH calls.
 export async function moveMediaToFolder(db: Database, mediaIds: string[], folderId: string | null): Promise<number> {
-  const rows = await db.update(media).set({ folderId }).where(inArray(media.id, mediaIds)).returning({ id: media.id });
-  return rows.length;
+  const [first, ...rest] = chunk(mediaIds).map((ids) =>
+    db.update(media).set({ folderId }).where(inArray(media.id, ids)).returning({ id: media.id }),
+  );
+  if (!first) return 0;
+  return (await db.batch([first, ...rest])).flat().length;
+}
+
+// Every folder the given media items are currently in.
+export async function listFolderIdsOfMedia(db: Database, mediaIds: string[]): Promise<string[]> {
+  const rows = await Promise.all(
+    chunk(mediaIds).map((ids) => db.selectDistinct({ folderId: media.folderId }).from(media).where(inArray(media.id, ids))),
+  );
+  return [...new Set(rows.flat().flatMap((row) => row.folderId ?? []))];
 }
