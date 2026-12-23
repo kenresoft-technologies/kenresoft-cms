@@ -3,6 +3,7 @@ import { Scalar } from '@scalar/hono-api-reference';
 import { createDb } from '@kenresoft-cms/database';
 
 import { createAuth } from './lib/auth';
+import { handleAppError } from './lib/error-handler';
 import { authRateLimit } from './middleware/auth-rate-limit';
 import { signUpTurnstile } from './middleware/turnstile';
 import { blockViewerMutations } from './middleware/block-viewer-mutations';
@@ -57,6 +58,8 @@ import type { Bindings } from './lib/env';
 import type { AuthedVariables } from './middleware/require-session';
 
 const app = new OpenAPIHono<{ Bindings: Bindings; Variables: AuthedVariables }>();
+
+app.onError(handleAppError);
 
 app.use('*', securityHeaders);
 app.use('*', corsMiddleware);
