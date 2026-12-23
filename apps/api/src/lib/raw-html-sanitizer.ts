@@ -1,4 +1,11 @@
-import { isSafeHref, parseAttributes, tokenize } from './html-sanitizer';
+import {
+  decodeUrlReferences,
+  escapeAttributeValue,
+  escapeText,
+  isSafeHref,
+  parseAttributes,
+  tokenize,
+} from './html-sanitizer';
 
 // Sanitizers for staff-pasted HTML that is published or sent to other people — deliberately much
 // stricter than "trust the admin". The output is served to every visitor of a public site (page
@@ -200,24 +207,10 @@ function stripUrlControlChars(value: string): string {
   return out;
 }
 
-// Browsers decode character references inside attribute values BEFORE parsing a URL, so
-// `javascript&colon;alert(1)` or `java&#115;cript:` is javascript: to the browser. URL checks run
-// on the decoded value. (Only numeric references and the named ones that produce a colon, tab or
-// newline can matter for a scheme; every other reference cannot create one.)
-function decodeReferencesForUrlCheck(value: string): string {
-  const safeCodePoint = (n: number) => (n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '');
-  return value
-    .replace(/&#x([0-9a-f]+);?/gi, (_m, hex: string) => safeCodePoint(parseInt(hex, 16)))
-    .replace(/&#([0-9]+);?/g, (_m, dec: string) => safeCodePoint(parseInt(dec, 10)))
-    .replace(/&colon;/gi, String.fromCharCode(58))
-    .replace(/&tab;/gi, String.fromCharCode(9))
-    .replace(/&newline;/gi, String.fromCharCode(10));
-}
-
 // Images may only load over http(s) (and, for pages, from a relative path) — never data:, blob:,
 // javascript:, protocol-relative, or any other scheme.
 function isSafeImageSrc(value: string, config: SanitizerConfig): boolean {
-  const stripped = stripUrlControlChars(decodeReferencesForUrlCheck(value));
+  const stripped = stripUrlControlChars(decodeUrlReferences(value));
   if (stripped.length === 0 || stripped.startsWith('//')) return false;
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(stripped);
   if (!scheme) return config.allowRelativeUrls;
@@ -226,42 +219,23 @@ function isSafeImageSrc(value: string, config: SanitizerConfig): boolean {
 }
 
 function isSafeLink(value: string, config: SanitizerConfig): boolean {
-  const decoded = decodeReferencesForUrlCheck(value);
+  const decoded = decodeUrlReferences(value);
   if (!isSafeHref(decoded)) return false;
   if (config.allowRelativeUrls) return true;
   // Absolute only: a relative link is meaningless once it is in someone's inbox.
   return /^(https?|mailto):/i.test(stripUrlControlChars(decoded));
 }
 
-// Attribute values keep valid references (idempotent re-sanitising: `&amp;` stays `&amp;`, not
-// `&amp;amp;`); a bare `&`, quotes and angle brackets are escaped.
-function escapeRawAttribute(value: string): string {
-  return value
-    .replace(/&(?!#?[a-zA-Z0-9]{1,32};)/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-// Keeps valid character/numeric references (so `&nbsp;` and `&amp;` in pasted copy survive);
-// a bare `&` and every `<`/`>` are escaped. References in *text* can never form markup.
-function escapeRawText(text: string): string {
-  return text
-    .replace(/&(?!#?[a-zA-Z0-9]{1,32};)/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
 const MAX_NESTING_DEPTH = 100;
 
 // A 0-2px image (by attribute or inline style) exists only to report that an email was opened.
 function isTrackingPixel(attrs: Map<string, string>): boolean {
-  const tiny = (value: string | undefined) => value !== undefined && /^s*[0-2](px)?s*$/i.test(value);
+  const tiny = (value: string | undefined) => value !== undefined && /^\s*[0-2](px)?\s*$/i.test(value);
   const style = attrs.get('style') ?? '';
   return (
     tiny(attrs.get('width')) ||
     tiny(attrs.get('height')) ||
-    /(^|;)s*(width|height)s*:s*[0-2](px)?s*(;|$)/i.test(style)
+    /(^|;)\s*(width|height)\s*:\s*[0-2](px)?\s*(;|$)/i.test(style)
   );
 }
 
@@ -331,7 +305,7 @@ function sanitizeWith(html: string, config: SanitizerConfig): string {
     }
 
     if (token.type === 'text') {
-      output += escapeRawText(token.value);
+      output += escapeText(token.value);
       continue;
     }
 
@@ -374,14 +348,14 @@ function sanitizeWith(html: string, config: SanitizerConfig): string {
       if (!config.globalAttributes.has(name) && !allowed?.has(name)) continue;
       if (name === 'style') {
         const filtered = filterStyle(value, config);
-        if (filtered) kept.push(`style="${escapeRawAttribute(filtered)}"`);
+        if (filtered) kept.push(`style="${escapeAttributeValue(filtered)}"`);
         continue;
       }
       if (name === 'href' && !isSafeLink(value, config)) continue;
       if (name === 'src' && !isSafeImageSrc(value, config)) continue;
       const validator = config.attributeValidators[name];
       if (validator && !validator(value)) continue;
-      kept.push(`${name}="${escapeRawAttribute(value)}"`);
+      kept.push(`${name}="${escapeAttributeValue(value)}"`);
     }
     if (token.tagName === 'a' && kept.some((attr) => attr.startsWith('target='))) {
       kept.push('rel="noopener noreferrer"');

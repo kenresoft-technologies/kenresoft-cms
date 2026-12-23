@@ -78,6 +78,10 @@ export async function collectAttachments(
   let total = 0;
 
   for (const file of input.files) {
+    // Reject on the declared size before copying the file into memory.
+    if (total + file.size > limits.maxTotalBytes) {
+      return { ok: false, error: overLimitMessage(total + file.size, limits) };
+    }
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.byteLength === 0) {
       return { ok: false, error: `"${file.name}" is empty` };
