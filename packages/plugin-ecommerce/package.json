@@ -15,13 +15,13 @@
     "@kenresoft-cms/contracts": "workspace:*",
     "@kenresoft-cms/database": "workspace:*",
     "@kenresoft-cms/plugin-sdk": "workspace:*",
-    "hono": "^4.13.23",
+    "hono": "^4.13.26",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261202.1",
     "@kenresoft-cms/config": "workspace:*",
-    "eslint": "^10.9.1",
+    "eslint": "^10.17.0",
     "typescript": "^5.9.3"
   }
 }

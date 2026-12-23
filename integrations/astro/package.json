@@ -41,7 +41,7 @@
   "devDependencies": {
     "@kenresoft-cms/config": "workspace:*",
     "@types/node": "^26.4.1",
-    "eslint": "^10.9.1",
+    "eslint": "^10.17.0",
     "typescript": "^5.9.3"
   }
 }
