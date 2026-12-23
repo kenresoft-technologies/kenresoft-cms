@@ -12,6 +12,8 @@ the next release will contain.
 
 ## Unreleased
 
+## [0.14.0] - 2026-12-23
+
 No database migration and no configuration change. If your API uses a custom domain, read **Updating** under
 **Fixed** first.
 
