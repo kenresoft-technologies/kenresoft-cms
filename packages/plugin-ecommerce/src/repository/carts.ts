@@ -3,6 +3,7 @@ import {
   and,
   isNull,
   inArray,
+  sql,
   pluginCommerceCarts,
   pluginCommerceCartItems,
   pluginCommerceProductVariants,
@@ -31,23 +32,31 @@ export async function getOrCreateCartForCustomer(
 ): Promise<PluginCommerceCart> {
   const existing = await getCustomerCart(db, customerId);
   if (existing) return existing;
-  const [row] = await db.insert(pluginCommerceCarts).values({ customerId, currency: defaultCurrency }).returning();
-  return row!;
+  // Two first requests can arrive together; a customer can only have one cart, so the later one
+  // uses the cart the earlier one made.
+  const [row] = await db
+    .insert(pluginCommerceCarts)
+    .values({ customerId, currency: defaultCurrency })
+    .onConflictDoNothing()
+    .returning();
+  return row ?? (await getCustomerCart(db, customerId))!;
 }
 
 // On login/register, any existing guest cart is merged into the now-authenticated customer's own
 // cart: a line already present in both is summed (capped at the variant's current tracked stock,
 // if any — cart-time stock capping is advisory only, not a reservation, see docs/PLUGINS.md), a
-// line only in the guest cart is moved over as-is (also capped). The whole merge — creating the
-// customer cart if it didn't exist, every item write, and deleting the now-emptied guest cart
-// (which cascades to delete its own items) — is one db.batch() call, the same atomic-multi-write
-// idiom routes/admin/security.ts's ownership-transfer fix already established in this codebase,
-// so a partial merge can never leave inconsistent state.
+// line only in the guest cart is moved over as-is (also capped). Every item write and deleting the
+// now-emptied guest cart (which cascades to delete any items left in it) is one db.batch() call,
+// the same atomic-multi-write idiom routes/admin/security.ts's ownership-transfer fix already
+// established in this codebase, so a partial merge can never leave inconsistent state.
+//
+// A page often sends several cart requests at once right after signing in, all still carrying the
+// guest cookie. The first merge to commit deletes the guest cart, and every write below only applies
+// while that cart still exists, so the ones running alongside it change nothing.
 export async function mergeGuestCartIntoCustomerCart(
   db: Database,
   guestCartId: string,
   customerId: string,
-  defaultCurrency: string,
 ): Promise<void> {
   // Independently re-verifies this is actually a still-existing guest cart (customerId IS NULL)
   // rather than trusting the caller-supplied id — the guest-cart cookie is itself the only proof
@@ -67,12 +76,11 @@ export async function mergeGuestCartIntoCustomerCart(
     return;
   }
 
-  const customerCart = await getCustomerCart(db, customerId);
-  const customerCartId = customerCart?.id ?? crypto.randomUUID();
-
-  const existingCustomerItems = customerCart
-    ? await db.query.pluginCommerceCartItems.findMany({ where: eq(pluginCommerceCartItems.cartId, customerCart.id) })
-    : [];
+  // A cart made for this merge takes the guest cart's currency, which its items are priced in.
+  const customerCart = await getOrCreateCartForCustomer(db, customerId, guestCart.currency);
+  const existingCustomerItems = await db.query.pluginCommerceCartItems.findMany({
+    where: eq(pluginCommerceCartItems.cartId, customerCart.id),
+  });
 
   const variantIds = guestItems.map((item) => item.variantId).filter((id): id is string => id !== null);
   const variants =
@@ -85,10 +93,7 @@ export async function mergeGuestCartIntoCustomerCart(
 
   type BatchStatement = Parameters<Database['batch']>[0][number];
   const statements: BatchStatement[] = [];
-
-  if (!customerCart) {
-    statements.push(db.insert(pluginCommerceCarts).values({ id: customerCartId, customerId, currency: defaultCurrency }));
-  }
+  const guestCartExists = sql`exists (select 1 from ${pluginCommerceCarts} where ${pluginCommerceCarts.id} = ${guestCartId})`;
 
   for (const guestItem of guestItems) {
     const existing = existingCustomerItems.find(
@@ -104,17 +109,18 @@ export async function mergeGuestCartIntoCustomerCart(
     if (existing) {
       const quantity = cap !== undefined ? Math.min(existing.quantity + guestItem.quantity, cap) : existing.quantity + guestItem.quantity;
       statements.push(
-        db.update(pluginCommerceCartItems).set({ quantity, updatedAt: new Date() }).where(eq(pluginCommerceCartItems.id, existing.id)),
+        db
+          .update(pluginCommerceCartItems)
+          .set({ quantity, updatedAt: new Date() })
+          .where(and(eq(pluginCommerceCartItems.id, existing.id), guestCartExists)),
       );
     } else {
       const quantity = cap !== undefined ? Math.min(guestItem.quantity, cap) : guestItem.quantity;
       statements.push(
-        db.insert(pluginCommerceCartItems).values({
-          cartId: customerCartId,
-          productId: guestItem.productId,
-          variantId: guestItem.variantId,
-          quantity,
-        }),
+        db
+          .update(pluginCommerceCartItems)
+          .set({ cartId: customerCart.id, quantity, updatedAt: new Date() })
+          .where(and(eq(pluginCommerceCartItems.id, guestItem.id), guestCartExists)),
       );
     }
   }

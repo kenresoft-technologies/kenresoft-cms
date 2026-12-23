@@ -6,7 +6,8 @@
 //   - Renaming the API Worker changes its own URL, which is baked into the admin app's build
 //     (VITE_API_URL) and stored in BETTER_AUTH_URL — both get updated, and the admin app is
 //     rebuilt and redeployed so it actually talks to the new URL. CORS_ORIGINS/ADMIN_URL don't
-//     need touching — neither depends on the API's own URL.
+//     need touching — neither depends on the API's own URL. A connected custom domain moves to the
+//     new Worker with the rest of wrangler.toml, so in that case BETTER_AUTH_URL stays as it is.
 //   - Renaming the Admin Worker changes the origin the API's CORS allow-list and ADMIN_URL
 //     (used to build password-reset email links) need to reflect — both get updated. The API
 //     doesn't need rebuilding for this, only a var-only redeploy; VITE_API_URL doesn't change.
@@ -19,7 +20,14 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { runWrangler, runWranglerInherit } from './lib/wrangler-cli.mjs';
-import { buildAndDeployAdmin, checkWorkerOwnership, deployApi } from './lib/deploy-helpers.mjs';
+import {
+  buildAndDeployAdmin,
+  checkWorkerOwnership,
+  deployApi,
+  isConnectedCustomDomain,
+  resolveAdminApiUrl,
+  resolvePublicAdminUrl,
+} from './lib/deploy-helpers.mjs';
 import { closePrompt, confirm } from './lib/prompt.mjs';
 import {
   readDatabaseId,
@@ -94,10 +102,17 @@ async function renameApi(newName) {
     );
   }
 
+  const authUrl = readVar(readTomlFile(WRANGLER_TOML_PATH), 'BETTER_AUTH_URL');
+  const keepsDomain = isConnectedCustomDomain({ wranglerTomlPath: WRANGLER_TOML_PATH, url: authUrl });
+
   console.log(`\nThis will:`);
   console.log(`  1. Deploy a new Worker named "${newName}" (the current one, "${oldName}", keeps running as-is).`);
-  console.log('  2. Update BETTER_AUTH_URL and redeploy.');
-  console.log('  3. Rebuild and redeploy the admin app so it talks to the new URL.');
+  console.log(
+    keepsDomain
+      ? `  2. Move your custom domain to it. BETTER_AUTH_URL stays ${authUrl}.`
+      : '  2. Update BETTER_AUTH_URL and redeploy.',
+  );
+  console.log('  3. Rebuild and redeploy the admin app.');
   console.log(`  4. Ask whether to delete the old "${oldName}" Worker.`);
   if (!(await confirm('\nProceed?', false))) {
     console.log('Aborted.');
@@ -108,14 +123,17 @@ async function renameApi(newName) {
   const firstUrl = deployApi({ apiDir: API_DIR, wranglerTomlPath: WRANGLER_TOML_PATH });
   console.log(`✓ Deployed as "${newName}": ${firstUrl}`);
 
-  writeTomlFile(WRANGLER_TOML_PATH, replaceLine(readTomlFile(WRANGLER_TOML_PATH), 'BETTER_AUTH_URL =', `BETTER_AUTH_URL = "${firstUrl}"`));
-  const finalUrl = deployApi({ apiDir: API_DIR, wranglerTomlPath: WRANGLER_TOML_PATH });
-  console.log(`✓ BETTER_AUTH_URL updated, redeployed: ${finalUrl}`);
+  if (!keepsDomain) {
+    writeTomlFile(WRANGLER_TOML_PATH, replaceLine(readTomlFile(WRANGLER_TOML_PATH), 'BETTER_AUTH_URL =', `BETTER_AUTH_URL = "${firstUrl}"`));
+    deployApi({ apiDir: API_DIR, wranglerTomlPath: WRANGLER_TOML_PATH });
+    console.log(`✓ BETTER_AUTH_URL updated, redeployed: ${firstUrl}`);
+  }
+  const finalUrl = resolveAdminApiUrl({ wranglerTomlPath: WRANGLER_TOML_PATH, deployedWorkerUrl: firstUrl });
 
   const adminUrl = buildAndDeployAdmin({ repoRoot: REPO_ROOT, adminDir: ADMIN_DIR, apiUrl: finalUrl });
-  console.log(`✓ Admin rebuilt against the new API URL and redeployed: ${adminUrl}`);
+  console.log(`✓ Admin rebuilt against ${finalUrl} and redeployed: ${adminUrl}`);
 
-  console.log(`\nNew API URL: ${finalUrl}`);
+  console.log(`\nAPI URL: ${finalUrl}`);
   console.log(`The old Worker "${oldName}" is still live, unmodified, at its old URL — it no longer receives updates from this install.`);
   if (await confirm(`Delete the old "${oldName}" Worker now?`, false)) {
     runWranglerInherit(['delete', oldName], { cwd: API_DIR });
@@ -164,11 +182,13 @@ async function renameAdmin(newName) {
   const oldAdminUrl = `https://${oldName}.${subdomainSuffix}`;
 
   replaceCorsOrigin(oldAdminUrl, newAdminUrl);
-  runWrangler(['secret', 'put', 'ADMIN_URL', '--config', WRANGLER_TOML_PATH], { cwd: API_DIR, input: newAdminUrl });
+  // Email links use the admin's custom domain when it has one, not its workers.dev address.
+  const publicAdminUrl = resolvePublicAdminUrl({ adminWranglerTomlPath: ADMIN_WRANGLER_TOML_PATH, deployedAdminUrl: newAdminUrl });
+  runWrangler(['secret', 'put', 'ADMIN_URL', '--config', WRANGLER_TOML_PATH], { cwd: API_DIR, input: publicAdminUrl });
   const apiRedeployUrl = deployApi({ apiDir: API_DIR, wranglerTomlPath: WRANGLER_TOML_PATH });
   console.log(`✓ CORS_ORIGINS and ADMIN_URL updated, API redeployed: ${apiRedeployUrl}`);
 
-  console.log(`\nNew Admin URL: ${newAdminUrl}`);
+  console.log(`\nAdmin URL: ${publicAdminUrl}`);
   console.log(`The old Worker "${oldName}" is still live, unmodified, at its old URL — it's no longer referenced by the API's config.`);
   if (await confirm(`Delete the old "${oldName}" Worker now?`, false)) {
     runWranglerInherit(['delete', oldName], { cwd: ADMIN_DIR });

@@ -3,11 +3,28 @@ import { createPluginOpenApiApp, requirePluginRole } from '@kenresoft-cms/plugin
 import type { PluginBindings, PluginVariables } from '@kenresoft-cms/plugin-sdk';
 import type { PluginCommerceCategory } from '@kenresoft-cms/database';
 
-import { createCategory, deleteCategory, getCategoryById, listCategories, updateCategory } from '../repository/categories';
+import {
+  createCategory,
+  deleteCategory,
+  findParentProblem,
+  getCategoryById,
+  isCategorySlugTaken,
+  listCategories,
+  updateCategory,
+} from '../repository/categories';
 
 export const categoriesRoutes = createPluginOpenApiApp<{ Bindings: PluginBindings; Variables: PluginVariables }>();
 
 const notFoundSchema = z.object({ error: z.string() });
+const badParent = {
+  description: 'parentId is not a real category, or would place the category inside itself.',
+  content: { 'application/json': { schema: notFoundSchema } },
+};
+const slugTaken = {
+  description: 'Another category already uses that slug.',
+  content: { 'application/json': { schema: notFoundSchema } },
+};
+const SLUG_TAKEN = 'That slug is already in use by another category';
 const idParamSchema = z.object({ id: z.string().min(1) });
 
 const categorySchema = z.object({
@@ -79,11 +96,17 @@ categoriesRoutes.openapi(
     request: { body: { content: { 'application/json': { schema: createCategorySchema } } } },
     responses: {
       201: { description: 'The created category.', content: { 'application/json': { schema: categorySchema } } },
+      400: badParent,
+      409: slugTaken,
     },
   }),
   async (c) => {
     const input = c.req.valid('json');
     const ctx = c.get('pluginContext');
+    const parentProblem = input.parentId ? await findParentProblem(ctx.db, null, input.parentId) : null;
+    if (parentProblem) return c.json({ error: parentProblem }, 400);
+    if (await isCategorySlugTaken(ctx.db, input.slug)) return c.json({ error: SLUG_TAKEN }, 409);
+
     const row = await createCategory(ctx.db, {
       name: input.name,
       slug: input.slug,
@@ -110,6 +133,8 @@ categoriesRoutes.openapi(
     },
     responses: {
       200: { description: 'The updated category.', content: { 'application/json': { schema: categorySchema } } },
+      400: badParent,
+      409: slugTaken,
       404: { description: 'No category with that id.', content: { 'application/json': { schema: notFoundSchema } } },
     },
   }),
@@ -121,6 +146,15 @@ categoriesRoutes.openapi(
     const existing = await getCategoryById(ctx.db, id);
     if (!existing) {
       return c.json({ error: 'Category not found' }, 404);
+    }
+
+    // Only a value that changes is checked, so a category saved before these rules stays editable.
+    if (input.parentId && input.parentId !== existing.parentId) {
+      const parentProblem = await findParentProblem(ctx.db, id, input.parentId);
+      if (parentProblem) return c.json({ error: parentProblem }, 400);
+    }
+    if (input.slug !== undefined && input.slug !== existing.slug && (await isCategorySlugTaken(ctx.db, input.slug, id))) {
+      return c.json({ error: SLUG_TAKEN }, 409);
     }
 
     const row = await updateCategory(ctx.db, id, input);

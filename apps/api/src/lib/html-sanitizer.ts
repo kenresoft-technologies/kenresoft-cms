@@ -50,12 +50,29 @@ export function isSafeHref(value: string): boolean {
   return ALLOWED_HREF_SCHEMES.includes(match[1]!.toLowerCase());
 }
 
+// Character references that are already there (`&amp;`, `&nbsp;`, `&#39;`) are kept — the input is
+// HTML, so escaping them again would show the reader "&amp;" — while a bare `&` and every
+// `<`/`>` are escaped. A reference in text or in a quoted value can never form markup, but it can
+// hide a URL scheme: decode with decodeUrlReferences before judging an address.
+const BARE_AMPERSAND = /&(?!#?[a-zA-Z0-9]{1,32};)/g;
+
 export function escapeText(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return text.replace(BARE_AMPERSAND, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 export function escapeAttributeValue(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return escapeText(value).replace(/"/g, '&quot;');
+}
+
+// The references a browser resolves before it reads a URL's scheme and host, which is everything a
+// scheme check needs to see: `javascript&colon;…` is a javascript: URL.
+export function decodeUrlReferences(value: string): string {
+  const safeCodePoint = (n: number) => (n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '');
+  const named: Record<string, string> = { colon: ':', tab: '\t', newline: '\n', sol: '/', bsol: '\\' };
+  return value
+    .replace(/&#x([0-9a-f]+);?/gi, (_m, hex: string) => safeCodePoint(parseInt(hex, 16)))
+    .replace(/&#([0-9]+);?/g, (_m, dec: string) => safeCodePoint(parseInt(dec, 10)))
+    .replace(/&(colon|tab|newline|sol|bsol);/gi, (_m, name: string) => named[name.toLowerCase()]!);
 }
 
 // Parses `key="value"` / `key='value'` / `key=value` / bare `key` pairs out of a tag's raw
@@ -224,7 +241,7 @@ export function sanitizeReplyHtml(html: string): string {
     for (const attrName of allowedForTag) {
       const value = parsed.get(attrName);
       if (value === undefined) continue;
-      if (attrName === 'href' && !isSafeHref(value)) continue;
+      if (attrName === 'href' && !isSafeHref(decodeUrlReferences(value))) continue;
       if (attrName === 'target' && value !== '_blank') continue;
       kept.push(`${attrName}="${escapeAttributeValue(value)}"`);
     }

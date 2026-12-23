@@ -18,7 +18,7 @@ import { enqueueCachePurgePaths, processCachePurgeJobBatch } from '../../lib/cac
 import { getDb } from '../../lib/db';
 import { loadRichTextFields, sanitizeEntryData } from '../../lib/entry-html';
 import type { RichTextFieldMap } from '../../lib/entry-html';
-import { invalidatePublicEntryCache } from '../../lib/public-cache';
+import { invalidatePublicEntryCache, publicEntryPaths } from '../../lib/public-cache';
 import { signPreviewToken } from '../../lib/preview-token';
 import { dispatchWebhookEvent } from '../../lib/webhooks';
 import { createOpenApiApp } from '../../lib/openapi';
@@ -26,12 +26,14 @@ import { requireRole } from '../../middleware/require-role';
 import type { Bindings } from '../../lib/env';
 import type { AuthedVariables } from '../../middleware/require-session';
 import { getContentTypeById } from '../../repositories/content-types';
+import { getEntryFolderById } from '../../repositories/entry-folders';
 import {
   clearEntryRevisions,
   createEntry,
   deleteEntry,
   getEntryById,
   getEntryBySlug,
+  getEntryRevision,
   listEntriesToUnfeature,
   listEntriesWithContentType,
   listEntryRevisions,
@@ -133,6 +135,26 @@ async function entriesUnfeaturedBy(
   return input.featured === true ? listEntriesToUnfeature(db, contentTypeId, entryId) : [];
 }
 
+// Why a write can't go ahead: another entry of the same content type already has the slug, or the
+// folder doesn't exist. Checked before writing so the caller gets a reason, not a database error.
+async function findWriteProblem(
+  db: Database,
+  contentTypeId: string,
+  input: { slug?: string | undefined; folderId?: string | null | undefined },
+  entryId?: string,
+): Promise<{ status: 400 | 409; error: string } | null> {
+  if (input.slug !== undefined) {
+    const holder = await getEntryBySlug(db, contentTypeId, input.slug);
+    if (holder && holder.id !== entryId) {
+      return { status: 409, error: `Another entry of this content type already uses the slug "${input.slug}"` };
+    }
+  }
+  if (input.folderId && !(await getEntryFolderById(db, input.folderId))) {
+    return { status: 400, error: 'No entry folder with that id' };
+  }
+  return null;
+}
+
 async function invalidateCacheForEntries(db: Database, contentTypeId: string, others: { slug: string }[]): Promise<void> {
   if (others.length === 0) return;
   await Promise.all(others.map((other) => invalidateCacheForEntry(db, { contentTypeId, slug: other.slug })));
@@ -203,8 +225,16 @@ entriesRoute.openapi(
         description: 'The created entry.',
         content: { 'application/json': { schema: entrySchema } },
       },
+      400: {
+        description: 'No entry folder with that id.',
+        content: { 'application/json': { schema: notFoundSchema } },
+      },
       404: {
         description: 'No content type with that id.',
+        content: { 'application/json': { schema: notFoundSchema } },
+      },
+      409: {
+        description: 'Another entry of this content type already uses that slug.',
         content: { 'application/json': { schema: notFoundSchema } },
       },
     },
@@ -214,21 +244,23 @@ entriesRoute.openapi(
     const input = c.req.valid('json');
     const db = getDb(c);
     const userId = c.get('user').id;
-    try {
-      const unfeatured = await entriesUnfeaturedBy(db, input, contentTypeId);
-      const entry = await createEntry(db, contentTypeId, input, userId);
-      c.executionCtx.waitUntil(invalidateCacheForEntry(db, entry));
-      c.executionCtx.waitUntil(invalidateCacheForEntries(db, contentTypeId, unfeatured));
-      dispatchWebhookEvent(db, c.executionCtx, 'entry.created', entry.contentTypeId, webhookPayload(entry));
-      await auditEntryChange(db, userId, 'entry.created', entry);
-      if (entry.status === 'published') {
-        dispatchWebhookEvent(db, c.executionCtx, 'entry.published', entry.contentTypeId, webhookPayload(entry));
-        await auditEntryChange(db, userId, 'entry.published', entry);
-      }
-      return c.json(toEntry(entry), 201);
-    } catch {
+    if (!(await getContentTypeById(db, contentTypeId))) {
       return c.json({ error: 'Content type not found' }, 404);
     }
+    const problem = await findWriteProblem(db, contentTypeId, input);
+    if (problem) return c.json({ error: problem.error }, problem.status);
+
+    const unfeatured = await entriesUnfeaturedBy(db, input, contentTypeId);
+    const entry = await createEntry(db, contentTypeId, input, userId);
+    c.executionCtx.waitUntil(invalidateCacheForEntry(db, entry));
+    c.executionCtx.waitUntil(invalidateCacheForEntries(db, contentTypeId, unfeatured));
+    dispatchWebhookEvent(db, c.executionCtx, 'entry.created', entry.contentTypeId, webhookPayload(entry));
+    await auditEntryChange(db, userId, 'entry.created', entry);
+    if (entry.status === 'published') {
+      dispatchWebhookEvent(db, c.executionCtx, 'entry.published', entry.contentTypeId, webhookPayload(entry));
+      await auditEntryChange(db, userId, 'entry.published', entry);
+    }
+    return c.json(toEntry(entry), 201);
   },
 );
 
@@ -339,6 +371,7 @@ entriesRoute.openapi(
       try {
         const existing = await getEntryBySlug(db, contentTypeId, item.slug);
         const publishAt = item.publishAt ? new Date(item.publishAt) : null;
+        if (publishAt && Number.isNaN(publishAt.getTime())) throw new Error('publishAt is not a valid date');
         const entry = existing
           ? await updateEntry(db, existing.id, { status: item.status, data: item.data, publishAt }, userId)
           : await createEntry(db, contentTypeId, { slug: item.slug, status: item.status, data: item.data, publishAt }, userId);
@@ -346,8 +379,7 @@ entriesRoute.openapi(
 
         if (existing) updated++;
         else created++;
-        purgePaths.add(`/api/v1/public/${contentType.slug}`);
-        purgePaths.add(`/api/v1/public/${contentType.slug}/${entry.slug}`);
+        for (const path of publicEntryPaths(contentType.slug, entry.slug)) purgePaths.add(path);
         dispatchWebhookEvent(
           db,
           c.executionCtx,
@@ -356,6 +388,12 @@ entriesRoute.openapi(
           webhookPayload(entry),
         );
         await auditEntryChange(db, userId, existing ? 'entry.updated' : 'entry.created', entry);
+        const wasPublished = existing?.status === 'published';
+        if (wasPublished !== (entry.status === 'published')) {
+          const change = wasPublished ? 'entry.unpublished' : 'entry.published';
+          dispatchWebhookEvent(db, c.executionCtx, change, entry.contentTypeId, webhookPayload(entry));
+          await auditEntryChange(db, userId, change, entry);
+        }
       } catch (err) {
         errors.push({ slug: item.slug, error: err instanceof Error ? err.message : 'Unknown error' });
       }
@@ -448,12 +486,20 @@ entriesRoute.openapi(
         description: 'The updated entry.',
         content: { 'application/json': { schema: entrySchema } },
       },
+      400: {
+        description: 'No entry folder with that id.',
+        content: { 'application/json': { schema: notFoundSchema } },
+      },
       403: {
         description: "An author's entry belonging to a different user.",
         content: { 'application/json': { schema: forbiddenSchema } },
       },
       404: {
         description: 'No entry with that id.',
+        content: { 'application/json': { schema: notFoundSchema } },
+      },
+      409: {
+        description: 'Another entry of this content type already uses that slug.',
         content: { 'application/json': { schema: notFoundSchema } },
       },
     },
@@ -471,6 +517,9 @@ entriesRoute.openapi(
     }
 
     const input = c.req.valid('json');
+    const problem = await findWriteProblem(db, existing.contentTypeId, input, id);
+    if (problem) return c.json({ error: problem.error }, problem.status);
+
     const previousStatus = existing.status;
     const unfeatured = await entriesUnfeaturedBy(db, input, existing.contentTypeId, id);
     const entry = await updateEntry(db, id, input, user.id);
@@ -478,6 +527,8 @@ entriesRoute.openapi(
       return c.json({ error: 'Entry not found' }, 404);
     }
     c.executionCtx.waitUntil(invalidateCacheForEntry(db, entry));
+    // A renamed entry's old address must stop answering too.
+    if (existing.slug !== entry.slug) c.executionCtx.waitUntil(invalidateCacheForEntry(db, existing));
     c.executionCtx.waitUntil(invalidateCacheForEntries(db, entry.contentTypeId, unfeatured));
     dispatchWebhookEvent(db, c.executionCtx, 'entry.updated', entry.contentTypeId, webhookPayload(entry));
     await auditEntryChange(db, user.id, 'entry.updated', entry);
@@ -620,6 +671,10 @@ entriesRoute.openapi(
         description: 'No entry or revision matching those ids.',
         content: { 'application/json': { schema: notFoundSchema } },
       },
+      409: {
+        description: 'Another entry of this content type now uses the slug this revision had.',
+        content: { 'application/json': { schema: notFoundSchema } },
+      },
     },
   }),
   async (c) => {
@@ -634,12 +689,20 @@ entriesRoute.openapi(
       return c.json({ error: 'You can only restore entries you created' }, 403);
     }
 
+    const revision = await getEntryRevision(db, id, revisionId);
+    if (!revision) {
+      return c.json({ error: 'Entry or revision not found' }, 404);
+    }
+    const problem = await findWriteProblem(db, existing.contentTypeId, { slug: revision.slug }, id);
+    if (problem) return c.json({ error: problem.error }, 409);
+
     const previousStatus = existing.status;
     const entry = await restoreEntryRevision(db, id, revisionId, user.id);
     if (!entry) {
       return c.json({ error: 'Entry or revision not found' }, 404);
     }
     c.executionCtx.waitUntil(invalidateCacheForEntry(db, entry));
+    if (existing.slug !== entry.slug) c.executionCtx.waitUntil(invalidateCacheForEntry(db, existing));
     dispatchWebhookEvent(db, c.executionCtx, 'entry.updated', entry.contentTypeId, webhookPayload(entry));
     await auditEntryChange(db, user.id, 'entry.restored', entry);
     if (previousStatus !== 'published' && entry.status === 'published') {

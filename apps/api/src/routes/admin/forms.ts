@@ -26,6 +26,7 @@ import type {
 import { z } from 'zod';
 
 import { recordAudit } from '../../lib/audit';
+import { attachmentDisposition } from '../../lib/content-disposition';
 import { getDb } from '../../lib/db';
 import { getEmailSender, isEmailProviderConfigured } from '../../lib/email';
 import { getAdminFrom, getDefaultReplyTo } from '../../lib/email/admin-sender';
@@ -637,7 +638,7 @@ formsRoute.get('/:id/submissions/:submissionId/files/:fieldName', async (c) => {
   return new Response(object.body, {
     headers: {
       'Content-Type': attachment.contentType,
-      'Content-Disposition': `attachment; filename="${(attachment.filename ?? 'file').replace(/"/g, '')}"`,
+      'Content-Disposition': attachmentDisposition(attachment.filename ?? 'file'),
       'Cache-Control': 'private, no-store',
     },
   });

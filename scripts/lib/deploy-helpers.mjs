@@ -90,6 +90,13 @@ export function resolveAdminApiUrl({ wranglerTomlPath, deployedWorkerUrl }) {
   return isRealAuthUrl(authUrl) ? authUrl : deployedWorkerUrl;
 }
 
+// Whether `url` is a custom domain this wrangler.toml connects to its own Worker. Such an address
+// follows the Worker's configuration, so renaming the Worker must not replace it.
+export function isConnectedCustomDomain({ wranglerTomlPath, url }) {
+  if (!URL.canParse(url ?? '')) return false;
+  return readCustomDomainRoutes(readTomlFile(wranglerTomlPath)).includes(new URL(url).host);
+}
+
 // The value ADMIN_URL (a secret, used to build password-reset/verification email links) should
 // hold — the admin Worker's own real public origin, preferring a connected custom domain over its
 // *.workers.dev URL, the same "a real configured value wins over the auto-detected one" rule

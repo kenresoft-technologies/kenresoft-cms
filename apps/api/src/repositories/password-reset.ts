@@ -37,7 +37,8 @@ export async function createPasswordResetToken(db: Database, userId: string): Pr
 // The token alone doesn't reveal which user it's for, so this scans every live password-reset
 // row rather than looking one up by id — fine at this scale (a single-site CMS's user count),
 // and every comparison still runs through constantTimeEqual so no row's timing stands out.
-// Single-use: the matched row is deleted before returning.
+// Single-use: the token only counts for the request that actually deleted its row, so two requests
+// sent together can't both use it.
 export async function consumePasswordResetToken(db: Database, token: string): Promise<string | null> {
   const tokenHash = await hashToken(token);
   const candidates = await db.query.verification.findMany({
@@ -46,8 +47,11 @@ export async function consumePasswordResetToken(db: Database, token: string): Pr
 
   for (const candidate of candidates) {
     if (constantTimeEqual(candidate.value, tokenHash)) {
-      await db.delete(verification).where(eq(verification.id, candidate.id));
-      return candidate.identifier.slice(IDENTIFIER_PREFIX.length);
+      const deleted = await db
+        .delete(verification)
+        .where(eq(verification.id, candidate.id))
+        .returning({ id: verification.id });
+      return deleted.length > 0 ? candidate.identifier.slice(IDENTIFIER_PREFIX.length) : null;
     }
   }
 

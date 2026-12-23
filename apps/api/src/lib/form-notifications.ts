@@ -14,8 +14,15 @@ type WaitUntilContext = Pick<ExecutionContext, 'waitUntil'>;
 // otherwise needs.
 type FieldLabelSource = { name: string; label: string };
 
+// A file is stored as { mediaId, ... }; submissions from before files became Media have `key`.
 function isAttachmentValue(value: unknown): value is { filename?: string; size?: number } {
-  return typeof value === 'object' && value !== null && 'key' in value && 'contentType' in value;
+  return typeof value === 'object' && value !== null && ('mediaId' in value || 'key' in value) && 'contentType' in value;
+}
+
+// A date field is stored as midnight UTC; only its day means anything to the reader.
+function displayValue(value: unknown): string {
+  const text = value instanceof Date ? value.toISOString() : String(value);
+  return text.replace(/^(\d{4}-\d{2}-\d{2})T00:00:00\.000Z$/, '$1');
 }
 
 function formatSubmissionAsText(fields: FieldLabelSource[], data: Record<string, unknown>): string {
@@ -26,7 +33,7 @@ function formatSubmissionAsText(fields: FieldLabelSource[], data: Record<string,
     if (isAttachmentValue(value)) {
       lines.push(`${label}: ${value.filename ?? 'attached file'} (view/download it in the admin — see link below)`);
     } else {
-      lines.push(`${label}: ${String(value)}`);
+      lines.push(`${label}: ${displayValue(value)}`);
     }
   }
   return lines.join('\n');
@@ -48,7 +55,7 @@ function formatSubmissionAsHtml(fields: FieldLabelSource[], data: Record<string,
       const label = escapeHtml(labelByName.get(name) ?? name);
       const rendered = isAttachmentValue(value)
         ? escapeHtml(`${value.filename ?? 'attached file'} (view/download it in the admin)`)
-        : escapeHtml(String(value));
+        : escapeHtml(displayValue(value));
       return `<tr><td style="padding:4px 12px 4px 0;color:#666;vertical-align:top;white-space:nowrap;">${label}</td><td style="padding:4px 0;">${rendered}</td></tr>`;
     })
     .join('');

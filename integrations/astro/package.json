@@ -1,6 +1,6 @@
 {
   "name": "@kenresoft-cms/astro",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "type": "module",
   "description": "Typed client for a Kenresoft CMS deployment's public API. The first-class Astro integration referenced in docs/ASTRO.md — not Astro-specific at the code level (it's a thin fetch wrapper over the public REST API), but built and documented as Astro's officially supported way in.",
   "license": "MIT",
@@ -41,7 +41,7 @@
   "devDependencies": {
     "@kenresoft-cms/config": "workspace:*",
     "@types/node": "^26.4.1",
-    "eslint": "^10.9.1",
+    "eslint": "^10.17.0",
     "typescript": "^5.9.3"
   }
 }

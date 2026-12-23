@@ -447,13 +447,21 @@ negative. Known, accepted gap, documented in code rather than silently risked: a
 the two phases would leave stock decremented with no order to show for it — D1 has no
 cross-request saga/compensation log, and building one is out of scope for this pass.
 
+**One cart, one order (2026-12).** The `Idempotency-Key` only recognises a retry of the same
+submission, so two tabs checking out the same cart with different keys used to create two orders.
+`createOrder` now also makes its final batch depend on the cart row still existing; the request that
+finds it gone gives its stock back and answers 400. The guest-to-customer cart merge uses the same
+condition, so parallel requests after signing in merge the cart once.
+
 Checkout (`POST /checkout`, public, guest-or-customer cookie) re-verifies every cart line's
 product/variant status live at checkout time (never trusting whatever was true when it was added
 to the cart) and rejects the whole checkout — naming which item — if anything is no longer
 published/active, rather than silently dropping it and charging for less than the cart showed.
 Order status is a five-state machine (`pending -> paid -> fulfilled`, with `cancelled`/`refunded`
 reachable from more than one state and both terminal) enforced in `updateOrderStatus`, not left to
-the caller — an invalid transition 400s. Cancelling or refunding an order **restocks** every
+the caller — an invalid transition 400s. The status change and the restock run in one batch, and both
+only apply while the order still has the status that was checked, so parallel requests can't restock
+twice. Cancelling or refunding an order **restocks** every
 line whose variant still exists (a deleted variant has nothing left to restock, and is skipped),
 closing the other half of "real" stock enforcement: a cancellation must give back what it reserved
 or every cancellation permanently shrinks available stock.

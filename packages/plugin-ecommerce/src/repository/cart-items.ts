@@ -93,11 +93,13 @@ export async function addOrIncrementItem(
   return row!;
 }
 
+// Like addOrIncrementItem, returns null and changes nothing when the variant is out of stock, rather
+// than storing a line with a quantity of 0.
 export async function updateItemQuantity(
   db: Database,
   itemId: string,
   quantity: number,
-): Promise<PluginCommerceCartItem | undefined> {
+): Promise<PluginCommerceCartItem | null | undefined> {
   const existing = await db.query.pluginCommerceCartItems.findFirst({ where: eq(pluginCommerceCartItems.id, itemId) });
   if (!existing) return undefined;
 
@@ -105,6 +107,7 @@ export async function updateItemQuantity(
     ? await db.query.pluginCommerceProductVariants.findFirst({ where: eq(pluginCommerceProductVariants.id, existing.variantId) })
     : null;
   const cap = stockCap(variant);
+  if (cap === 0) return null;
   const cappedQuantity = cap !== undefined ? Math.min(quantity, cap) : quantity;
 
   const [row] = await db

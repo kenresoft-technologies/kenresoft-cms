@@ -10,7 +10,7 @@ export type TemplateVariables = Record<string, string>;
 
 const TOKEN_PATTERN = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
 
-// HTML-escaped substitution for the subject line and the HTML body — every variable value is
+// HTML-escaped substitution for the HTML body — every variable value is
 // untrusted (a user's own `name`, a support email an admin typed into Settings, ...), so it is
 // always escaped before insertion, the same discipline as substituting into any other HTML
 // document. This is the *entire* templating engine: no expressions, no function calls, no
@@ -43,7 +43,14 @@ export interface RenderedEmailTemplate {
   text: string;
 }
 
-// The one rendering path every send/preview call goes through — subject and HTML both get
+// A subject is plain text, not HTML: escaping it would show "O&#39;Brien" in the inbox. What it must
+// never contain is a line break or other control character, which could start another header.
+function toSubjectText(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ');
+}
+
+// The one rendering path every send/preview call goes through — the HTML gets
 // escaped substitution, the resulting HTML is always re-sanitized (sanitizeEmailHtml) even
 // though only admins can edit a template, matching this codebase's "the output is delivered to
 // people outside this deployment, so it must be safe even if an admin account is compromised"
@@ -55,7 +62,7 @@ export function renderEmailTemplate(
   template: { subject: string; bodyHtml: string; plainText: string | null },
   variables: TemplateVariables,
 ): RenderedEmailTemplate {
-  const subject = substitute(template.subject, variables, escapeHtml).trim();
+  const subject = toSubjectText(substitute(template.subject, variables, (value) => value)).trim();
   const substitutedHtml = substitute(template.bodyHtml, variables, escapeHtml);
   const html = sanitizeEmailHtml(substitutedHtml);
   const text =

@@ -7,7 +7,7 @@ import { getDb } from '../../lib/db';
 import type { Bindings } from '../../lib/env';
 import { createOpenApiApp } from '../../lib/openapi';
 import { isRawHtmlEnabled, prepareBlocksForPublic } from '../../lib/raw-html-guard';
-import { publicCacheControlHeader, publicCacheKey } from '../../lib/public-cache';
+import { cacheablePath, publicCacheControlHeader, publicCacheKey } from '../../lib/public-cache';
 import { getPublishedPageByRoute, listPublishedPages } from '../../repositories/pages';
 import type { Page as DbPage } from '@kenresoft-cms/database';
 
@@ -42,7 +42,9 @@ function toPage(row: DbPage, rawHtmlEnabled: boolean): Page {
 publicPagesRoute.get('*', async (c, next) => {
   const cache = caches.default;
   const url = new URL(c.req.url);
-  const cacheKey = publicCacheKey(url.pathname + url.search);
+  const path = cacheablePath(url, url.pathname.endsWith('/by-route') ? 'route' : null);
+  if (path === null) return next();
+  const cacheKey = publicCacheKey(path);
 
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
