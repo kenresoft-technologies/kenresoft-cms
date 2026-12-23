@@ -874,39 +874,43 @@ export function createKenresoftClient(config: KenresoftClientConfig): KenresoftC
     return (await response.json()) as T;
   }
 
+  // Slugs usually come straight from the visitor's address bar. Encoded, one like "../media/x" or
+  // "a?b" stays a slug that matches nothing instead of reaching a different endpoint.
+  const entryPath = (contentType: string, slug: string) => `${encodeURIComponent(contentType)}/${encodeURIComponent(slug)}`;
+
   return {
     auth,
     entries: {
       async list({ contentType, featured }) {
         const query = featured ? '?featured=true' : '';
-        const entries = await request<Entry[]>(`/api/v1/public/${contentType}${query}`);
+        const entries = await request<Entry[]>(`/api/v1/public/${encodeURIComponent(contentType)}${query}`);
         return entries ?? [];
       },
       get({ contentType, slug, previewToken }) {
         const token = previewToken !== undefined ? previewToken : defaultPreviewToken;
         return token
-          ? request<Entry>(`/api/v1/public/preview/${contentType}/${slug}?token=${encodeURIComponent(token)}`)
-          : request<Entry>(`/api/v1/public/${contentType}/${slug}`);
+          ? request<Entry>(`/api/v1/public/preview/${entryPath(contentType, slug)}?token=${encodeURIComponent(token)}`)
+          : request<Entry>(`/api/v1/public/${entryPath(contentType, slug)}`);
       },
       preview({ contentType, slug, token }) {
-        return request<Entry>(`/api/v1/public/preview/${contentType}/${slug}?token=${encodeURIComponent(token)}`);
+        return request<Entry>(`/api/v1/public/preview/${entryPath(contentType, slug)}?token=${encodeURIComponent(token)}`);
       },
     },
     media: {
       url({ id }) {
-        return `${baseUrl}/api/v1/public/media/${id}/file`;
+        return `${baseUrl}/api/v1/public/media/${encodeURIComponent(id)}/file`;
       },
       get({ id }) {
-        return request<PublicMedia>(`/api/v1/public/media/${id}`);
+        return request<PublicMedia>(`/api/v1/public/media/${encodeURIComponent(id)}`);
       },
       async byFolder({ slug }) {
-        const items = await request<PublicMediaListItem[]>(`/api/v1/public/media/folders/${slug}`);
+        const items = await request<PublicMediaListItem[]>(`/api/v1/public/media/folders/${encodeURIComponent(slug)}`);
         return items ?? [];
       },
     },
     forms: {
       async submit({ formSlug, data, context, turnstileToken }) {
-        const path = `/api/v1/public/forms/${formSlug}/submissions${context ? `?context=${encodeURIComponent(context)}` : ''}`;
+        const path = `/api/v1/public/forms/${encodeURIComponent(formSlug)}/submissions${context ? `?context=${encodeURIComponent(context)}` : ''}`;
         // credentials: 'include' so a form that requires an account receives the session.
         // FormData sets its own multipart Content-Type (with the boundary).
         const response = await doFetch(`${baseUrl}${path}`, {
@@ -1008,7 +1012,7 @@ export function createKenresoftClient(config: KenresoftClientConfig): KenresoftC
     },
     reusableBlocks: {
       get({ id }) {
-        return request<ReusableBlock>(`/api/v1/public/reusable-blocks/${id}`);
+        return request<ReusableBlock>(`/api/v1/public/reusable-blocks/${encodeURIComponent(id)}`);
       },
     },
     settings: {
