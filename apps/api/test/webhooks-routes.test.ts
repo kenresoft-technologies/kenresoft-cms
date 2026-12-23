@@ -43,6 +43,37 @@ describe('webhooks routes (real D1)', () => {
     expect(forbidden.status).toBe(403);
   });
 
+  it('records every change in the audit log, without the address or the secret', async () => {
+    const cookie = await freshCookie();
+    const headers = { Cookie: cookie, 'Content-Type': 'application/json' };
+    const base = 'https://example.com/api/v1/admin/webhooks';
+    const call = (method: string, path: string, body?: unknown) =>
+      SELF.fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+    const created = await (
+      await call('POST', '', { url: 'https://hooks.example.com/T0/SECRET-PATH?key=SECRET-KEY', events: ['entry.published'] })
+    ).json<{ id: string; secret: string }>();
+    expect((await call('PATCH', `/${created.id}`, { enabled: false })).status).toBe(200);
+    expect((await call('POST', `/${created.id}/regenerate-secret`)).status).toBe(200);
+    expect((await call('DELETE', `/${created.id}`)).status).toBe(204);
+
+    const { results } = await env.DB.prepare("SELECT action, target_id, metadata FROM audit_log WHERE target_type = 'webhook' ORDER BY rowid").all<{
+      action: string;
+      target_id: string;
+      metadata: string;
+    }>();
+    expect(results.map((row) => row.action)).toEqual([
+      'webhook.created',
+      'webhook.updated',
+      'webhook.secret_regenerated',
+      'webhook.deleted',
+    ]);
+    expect(new Set(results.map((row) => row.target_id))).toEqual(new Set([created.id]));
+    expect(JSON.parse(results[1]!.metadata)).toEqual({ host: 'hooks.example.com', events: ['entry.published'], enabled: false });
+    const logged = JSON.stringify(results);
+    for (const secret of ['SECRET-PATH', 'SECRET-KEY', created.secret]) expect(logged).not.toContain(secret);
+  });
+
   it('creates a webhook, returning the secret only once, never again on later reads', async () => {
     const cookie = await freshCookie();
     const headers = { Cookie: cookie, 'Content-Type': 'application/json' };
