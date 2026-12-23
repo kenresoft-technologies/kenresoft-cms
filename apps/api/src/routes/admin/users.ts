@@ -73,7 +73,8 @@ usersRoute.openapi(
   }),
   async (c) => {
     const db = getDb(c);
-    const users = await listUsersWithLastActive(db, c.get('user'));
+    const viewer = c.get('user');
+    const users = await listUsersWithLastActive(db, viewer);
     const response: AdminUser[] = users.map((user) => ({
       id: user.id,
       name: user.name,
@@ -87,7 +88,8 @@ usersRoute.openapi(
       developerToolsAccess: user.developerToolsAccess,
       isCommerceCustomer: user.isCommerceCustomer,
       phone: user.phone,
-      internalNotes: user.internalNotes,
+      // Staff notes are for everyone except the person they are about.
+      internalNotes: user.id === viewer.id ? null : user.internalNotes,
       createdAt: user.createdAt.toISOString(),
       lastActiveAt: user.lastActiveAt?.toISOString() ?? null,
     }));
@@ -633,6 +635,10 @@ usersRoute.openapi(
   async (c) => {
     const { id, sessionId } = c.req.valid('param');
     const db = getDb(c);
+    // Checked first, so the Owner's sessions are as hidden from an Admin here as in the list above.
+    if (!(await getUserVisibleTo(db, id, c.get('user')))) {
+      return c.json({ error: 'User not found' }, 404);
+    }
     const target = await getSessionById(db, sessionId);
     if (!target || target.userId !== id) {
       return c.json({ error: 'Session not found' }, 404);

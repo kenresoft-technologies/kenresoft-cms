@@ -50,10 +50,21 @@ securityRoute.openapi(
         description: 'Incorrect password.',
         content: { 'application/json': { schema: errorSchema } },
       },
+      429: {
+        description: 'Too many attempts for this account; wait a minute.',
+        content: { 'application/json': { schema: errorSchema } },
+      },
     },
   }),
   async (c) => {
     const { password } = c.req.valid('json');
+
+    // Counted per account, not per IP: without it, a borrowed signed-in browser could be used to
+    // guess the password as fast as it can send requests.
+    const { success } = await c.env.AUTH_RATE_LIMITER.limit({ key: `elevate:${c.get('user').id}` });
+    if (!success) {
+      return c.json({ error: 'Too many attempts. Please wait a minute and try again.' }, 429);
+    }
 
     // verifyPassword throws on an incorrect password (or, in principle, an already-invalid
     // session — moot here since requireSession already validated it moments earlier in the
@@ -98,7 +109,7 @@ securityRoute.openapi(
         content: { 'application/json': { schema: errorSchema } },
       },
       400: {
-        description: 'Cannot transfer ownership to yourself or to a disabled account.',
+        description: 'Cannot transfer ownership to yourself, a disabled account, or one with an unverified email.',
         content: { 'application/json': { schema: errorSchema } },
       },
     },
@@ -118,6 +129,10 @@ securityRoute.openapi(
     }
     if (target.disabled) {
       return c.json({ error: 'Cannot transfer ownership to a disabled account' }, 400);
+    }
+    // An unverified account can't sign in, so the installation would be left without a usable owner.
+    if (!target.emailVerified) {
+      return c.json({ error: 'Cannot transfer ownership to an account that has not verified its email address' }, 400);
     }
 
     // A single D1 batch, not two independently-awaited statements — D1 runs a batch as one

@@ -19,7 +19,6 @@ export const authClient = createAuthClient({
         developerToolsAccess: { type: 'boolean', input: false },
         preferredMailClient: { type: 'string', required: false, input: true },
         phone: { type: 'string', required: false, input: true },
-        internalNotes: { type: 'string', required: false, input: false },
       },
     }),
     // Detection of a sign-in that needs a 2FA step happens by reading `twoFactorRedirect`

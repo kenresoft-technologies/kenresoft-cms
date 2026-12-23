@@ -186,7 +186,8 @@ export function createAuth(
           const returned = ctx.context.returned;
           if (returned instanceof APIError) {
             const body = ctx.body as Record<string, unknown> | undefined;
-            const email = typeof body?.email === 'string' ? body.email : 'unknown';
+            // Anyone can send anything here, so keep no more than the longest real address (320).
+            const email = typeof body?.email === 'string' ? body.email.slice(0, 320) : 'unknown';
             await recordAudit(db, {
               actorLabel: email,
               action: 'auth.sign_in_failed',
