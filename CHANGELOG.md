@@ -12,6 +12,8 @@ the next release will contain.
 
 ## Unreleased
 
+## [0.14.1] - 2026-12-24
+
 No database migration and no configuration change.
 
 ### Fixed
