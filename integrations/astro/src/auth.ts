@@ -1,4 +1,4 @@
-import { KenresoftApiError } from './errors';
+import { KenresoftApiError } from './errors.js';
 
 // The generic frontend authentication surface. Every method is a thin call to Core's own
 // better-auth mount (/api/v1/auth/*) or Core's password-reset routes (/api/v1/public/

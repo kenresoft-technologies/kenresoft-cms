@@ -9,9 +9,10 @@
 //
 // Deliberately NOT a static, checked-in `apps/admin/public/_headers` — see above.
 import { writeFileSync, readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { inlineScriptHash } from './inline-script-hash.mjs';
 
 const ADMIN_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const DIST_DIR = join(ADMIN_DIR, 'dist');
@@ -29,18 +30,17 @@ if (!apiUrl) {
 // from the real built output rather than hard-coded, so it can never silently drift from
 // whatever Vite/index.html actually ships.
 const html = readFileSync(join(DIST_DIR, 'index.html'), 'utf8');
-const inlineScriptMatch = html.match(/<script>([\s\S]*?)<\/script\s*>/i);
-if (!inlineScriptMatch) {
+const scriptHash = inlineScriptHash(html);
+if (!scriptHash) {
   throw new Error(
     'Expected an inline <script> in dist/index.html (the dark-mode bootstrap) to hash for CSP ' +
       "script-src — has index.html's shape changed? Update this script to match if so.",
   );
 }
-const scriptHash = createHash('sha256').update(inlineScriptMatch[1], 'utf8').digest('base64');
 
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'sha256-${scriptHash}'`,
+  `script-src 'self' '${scriptHash}'`,
   // Radix UI (dropdowns/dialogs/popovers) and cmdk (the command palette) apply computed inline
   // `style` attributes at runtime for positioning — a different value on every render, so no
   // static nonce or hash can cover it. Verified empirically: a real report-only CSP without this

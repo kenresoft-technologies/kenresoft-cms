@@ -21,8 +21,8 @@ import type {
   SocialSettingsData,
 } from '@kenresoft-cms/contracts';
 
-import { createAuth, type KenresoftAuth } from './auth';
-import { KenresoftApiError, type FormSubmissionIssue } from './errors';
+import { createAuth, type KenresoftAuth } from './auth.js';
+import { KenresoftApiError, type FormSubmissionIssue } from './errors.js';
 
 export { KenresoftApiError, type FormSubmissionIssue };
 export type {
@@ -40,7 +40,7 @@ export type {
   SignUpOptions,
   TwoFactorEnableResult,
   VerifyEmailOptions,
-} from './auth';
+} from './auth.js';
 
 export type { BlockInstance, ChildBlockInstance, Page, ReusableBlock };
 
@@ -62,7 +62,7 @@ export {
   type FieldRenderer,
   type FieldRenderResult,
   type RenderableField,
-} from './render/field-renderers';
+} from './render/field-renderers.js';
 
 // Phase 2 of the schema-driven frontend work (docs/SITE_BUILDER.md) — dynamic content routing.
 // `resolveRoute()`/`matchRoutePattern()` are pure functions, independent of the client below;
@@ -73,17 +73,17 @@ export {
   resolveSiteRoute,
   type ResolvedRoute,
   type ResolvedSiteRoute,
-} from './render/resolve-route';
+} from './render/resolve-route.js';
 
 // Phase 7 of the schema-driven frontend work (docs/SITE_BUILDER.md §6) — the developer-override
 // half of block rendering; see block-renderers.ts's own top comment for why the built-in
 // default components live in examples/astro-site instead of here.
-export { registerBlockRenderer, resolveBlockRenderer, type BlockComponent } from './render/block-renderers';
+export { registerBlockRenderer, resolveBlockRenderer, type BlockComponent } from './render/block-renderers.js';
 
 // Phase 6 of the schema-driven frontend work (docs/SITE_BUILDER.md §3.7) — resolves a
 // Navigation item's `pageId` reference to that Page's own `route`, alongside its plain `url`
 // items. Pair with `client.pages.list()` below.
-export { resolveNavigationItems, type ResolvedNavigationItem } from './render/resolve-navigation';
+export { resolveNavigationItems, type ResolvedNavigationItem } from './render/resolve-navigation.js';
 
 export interface KenresoftClientConfig {
   /** Base URL of a Kenresoft CMS deployment, e.g. "http://localhost:8787" in local dev. */
@@ -113,8 +113,8 @@ export interface KenresoftClientConfig {
   cookies?: string | null;
 }
 
-export { getPreviewToken } from './get-preview-token';
-export { createCmsProxy, isProxiedPathAllowed, type CmsProxyOptions } from './proxy';
+export { getPreviewToken } from './get-preview-token.js';
+export { createCmsProxy, isProxiedPathAllowed, type CmsProxyOptions } from './proxy.js';
 
 // Commerce (packages/plugin-ecommerce) types, hand-mirrored from that plugin's own Zod route
 // schemas rather than imported — unlike @kenresoft-cms/contracts, the plugin package isn't
