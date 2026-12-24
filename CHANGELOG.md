@@ -12,6 +12,13 @@ the next release will contain.
 
 ## Unreleased
 
+No database migration and no configuration change.
+
+### Security
+
+- Dependency update for the bundled example Astro site: the SVG optimiser that Astro uses now gets `domutils`
+  4.1.2, which clears six advisories. The API and the admin do not use this package.
+
 ## [0.14.1] - 2026-12-24
 
 No database migration and no configuration change.
