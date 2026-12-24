@@ -12,6 +12,17 @@ the next release will contain.
 
 ## Unreleased
 
+No database migration and no configuration change.
+
+### Fixed
+
+- Astro sites that use the Node adapter (`@astrojs/node`) answered every page with a 500
+  (`ERR_MODULE_NOT_FOUND`), because the published `@kenresoft-cms/astro` could only be loaded through a
+  bundler. Fixed in `@kenresoft-cms/astro` 0.10.2. Update it in your website with
+  `npx @kenresoft-cms/create astro --update`. Sites on Cloudflare were not affected.
+- An admin deployed from a Windows computer flashed the light theme on every page load for anyone using dark
+  mode, because the browser blocked the script that applies the theme early.
+
 ## [0.14.0] - 2026-12-23
 
 No database migration and no configuration change. If your API uses a custom domain, read **Updating** under
