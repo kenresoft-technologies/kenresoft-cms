@@ -40,6 +40,19 @@ describe('createCmsProxy', () => {
     assert.equal(seen[0]!.init.redirect, 'manual');
   });
 
+  it('tells the API what a video request is for, and leaves that off sign-in', async () => {
+    const { proxy, seen } = setup(() => new Response(null, { status: 206 }));
+    const headers = { 'sec-fetch-dest': 'document', range: 'bytes=0-99' };
+    await proxy(new Request(`${site}/cms/api/v1/public/media/abc/stream?token=t`, { headers }));
+    await proxy(new Request(`${site}/cms/api/v1/auth/get-session`, { headers }));
+
+    const [video, session] = seen.map((call) => new Headers(call.init.headers));
+    assert.equal(video!.get('sec-fetch-dest'), 'document');
+    assert.equal(video!.get('range'), 'bytes=0-99');
+    assert.equal(session!.get('sec-fetch-dest'), null);
+    assert.equal(session!.get('range'), null);
+  });
+
   it('forwards a multipart upload intact: method, boundary, fields, file bytes, accept and user-agent', async () => {
     const fileBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff, 0x10, 0x0d, 0x0a]);
     const form = new FormData();
