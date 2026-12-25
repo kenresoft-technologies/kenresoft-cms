@@ -26,7 +26,7 @@ Where to find things:
    revision history and restore, live preview, and bulk export/import per content type.
 2. **Site building**: pages composed from blocks, reusable blocks, templates, dynamic routing, and
    structured site settings (contact, social, navigation, footer, SEO).
-3. **Media and forms**: an R2 media library with byte-verified image uploads, and forms with
+3. **Media and forms**: an R2 media library for images and videos, checked by their real contents, and forms with
    spam/rate-limited public submissions, an inbox, email notifications and in-CMS replies.
 4. **Access and security**: Owner/Admin/Editor/Author/Viewer roles, email-verified staff accounts,
    two-factor authentication, password recovery, session monitoring, and an audit log.
