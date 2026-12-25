@@ -13,6 +13,7 @@ import type {
   NavigationSettingsData,
   Page,
   PageListItem,
+  MediaPlayback,
   PublicMedia,
   PublicMediaListItem,
   ReusableBlock,
@@ -48,7 +49,7 @@ export type { BlockInstance, ChildBlockInstance, Page, ReusableBlock };
 // (or anything else @kenresoft-cms/contracts pulls in) at runtime. They exist purely so this
 // client's return types stay in sync with the API's real response shapes instead of a
 // hand-maintained copy — see the "Types" note in docs/ASTRO.md.
-export type { Entry, FormSubmission, PublicMedia, PublicMediaListItem, RoutePatternEntry };
+export type { Entry, FormSubmission, MediaPlayback, PublicMedia, PublicMediaListItem, RoutePatternEntry };
 export type { AccountSubmissionDetail, AccountSubmissionFile, AccountSubmissionMessage, AccountSubmissionSummary };
 
 // Phase 1 of the schema-driven frontend work (docs/SITE_BUILDER.md) — a read-only field
@@ -530,6 +531,16 @@ export interface KenresoftClient {
      */
     get(options: MediaUrlOptions): Promise<PublicMedia | null>;
     /**
+     * A link that plays a video, to set as the `src` of a `<video>`. Videos have no permanent
+     * address: `url()` above refuses them, and this link stops working after about two hours and
+     * only answers a video player. The easiest way to use it is a small route on your own site that
+     * redirects to a new link each time (docs/ASTRO.md, "Videos"). Returns null if there is no video
+     * with that id.
+     */
+    playback(options: MediaUrlOptions): Promise<MediaPlayback | null>;
+    /** The URL of a video's still picture. Only exists when `get()` says `hasPoster`. */
+    posterUrl(options: MediaUrlOptions): string;
+    /**
      * Every item in a named media folder (e.g. "home-page-hero") — lets a frontend fetch a
      * deliberately-curated collection instead of guessing at ids from the flat library. Returns
      * an empty array for a folder slug that doesn't exist (folders have no draft/published
@@ -902,6 +913,12 @@ export function createKenresoftClient(config: KenresoftClientConfig): KenresoftC
       },
       get({ id }) {
         return request<PublicMedia>(`/api/v1/public/media/${encodeURIComponent(id)}`);
+      },
+      playback({ id }) {
+        return request<MediaPlayback>(`/api/v1/public/media/${encodeURIComponent(id)}/playback`);
+      },
+      posterUrl({ id }) {
+        return `${baseUrl}/api/v1/public/media/${encodeURIComponent(id)}/poster`;
       },
       async byFolder({ slug }) {
         const items = await request<PublicMediaListItem[]>(`/api/v1/public/media/folders/${encodeURIComponent(slug)}`);
