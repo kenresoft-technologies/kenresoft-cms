@@ -12,6 +12,8 @@ the next release will contain.
 
 ## Unreleased
 
+## [0.15.0] - 2026-12-25
+
 This release has a database migration (`0062`). `pnpm run update` applies it. Existing media and fields keep working
 as they are.
 
