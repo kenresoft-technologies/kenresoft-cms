@@ -12,6 +12,15 @@ the next release will contain.
 
 ## Unreleased
 
+## [0.15.1] - 2026-12-25
+
+### Security
+
+- **Videos could still be downloaded through a website's own `/cms` address.** The proxy in `@kenresoft-cms/astro` did
+  not pass on what the browser wanted a video for, so a private link rewritten to go through it opened in a tab and could
+  be saved. It now passes that on, and passes on range requests, so seeking works through it too. The fix is in the
+  website client, so use `@kenresoft-cms/astro` 0.11.0 and redeploy your site if it plays CMS videos.
+
 ## [0.15.0] - 2026-12-25
 
 This release has a database migration (`0062`). `pnpm run update` applies it. Existing media and fields keep working

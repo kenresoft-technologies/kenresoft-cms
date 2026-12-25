@@ -577,6 +577,8 @@ export const GET: APIRoute = async ({ params, request }) => {
 - Setting `src` in a click handler and calling `play()` straight away works on iPhones. Waiting for a `fetch` first can
   lose the tap, and Safari then refuses to play with sound.
 - If your site has a Content Security Policy, allow the CMS address in `media-src` and `img-src`.
+- If your site has the `/cms` proxy, keep `@kenresoft-cms/astro` at 0.11.0 or later. Older versions don't pass on what
+  the browser wants a video for, so the refusals above don't apply to links opened through the proxy.
 - This stops ordinary downloading. It cannot stop someone recording their screen, or a determined technical person
   copying a link while it still works.
 

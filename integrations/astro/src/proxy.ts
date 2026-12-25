@@ -34,6 +34,9 @@ export interface CmsProxyOptions {
 }
 
 const FORWARDED_REQUEST_HEADERS = ['cookie', 'content-type', 'accept', 'accept-language', 'idempotency-key', 'origin', 'user-agent', 'x-turnstile-token'];
+// Videos also need the part asked for, and what the browser wants it for: the API refuses to hand a
+// video to anything but a player. Only for public routes, because sign-in reads these headers too.
+const FORWARDED_PUBLIC_HEADERS = ['range', 'sec-fetch-dest'];
 const STRIPPED_RESPONSE_HEADERS = ['content-encoding', 'content-length', 'transfer-encoding', 'connection'];
 
 export function isProxiedPathAllowed(path: string): boolean {
@@ -71,7 +74,8 @@ export function createCmsProxy(options: CmsProxyOptions): (request: Request) => 
     if (!isProxiedPathAllowed(upstreamPath)) return new Response('Not found', { status: 404 });
 
     const headers = new Headers();
-    for (const name of FORWARDED_REQUEST_HEADERS) {
+    const isPublic = upstreamPath.startsWith('/api/v1/public/');
+    for (const name of isPublic ? [...FORWARDED_REQUEST_HEADERS, ...FORWARDED_PUBLIC_HEADERS] : FORWARDED_REQUEST_HEADERS) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }
