@@ -12,6 +12,8 @@ the next release will contain.
 
 ## Unreleased
 
+## [0.15.1] - 2026-12-25
+
 ### Security
 
 - **Videos could still be downloaded through a website's own `/cms` address.** The proxy in `@kenresoft-cms/astro` did
