@@ -65,13 +65,16 @@ export function publicMediaCacheControlHeader(): string {
   return `public, max-age=${PUBLIC_MEDIA_CACHE_TTL_SECONDS}`;
 }
 
-// Clears both public representations of one item: the file and its metadata.
+// Every public representation of one item that can be cached: its metadata, the image itself, and a
+// video's still picture. A video's own bytes are never cached.
+export function publicMediaPaths(id: string, { poster = true } = {}): string[] {
+  const item = `/api/v1/public/media/${id}`;
+  return poster ? [item, `${item}/file`, `${item}/poster`] : [item, `${item}/file`];
+}
+
 export async function invalidatePublicMediaCache(id: string): Promise<void> {
   const cache = caches.default;
-  await Promise.all([
-    cache.delete(publicCacheKey(`/api/v1/public/media/${id}`)),
-    cache.delete(publicCacheKey(`/api/v1/public/media/${id}/file`)),
-  ]);
+  await Promise.all(publicMediaPaths(id).map((path) => cache.delete(publicCacheKey(path))));
 }
 
 // A media folder's public listing (routes/public/media.ts's GET .../media/folders/:slug) is

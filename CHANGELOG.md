@@ -12,6 +12,33 @@ the next release will contain.
 
 ## Unreleased
 
+## [0.15.0] - 2026-12-25
+
+This release has a database migration (`0062`). `pnpm run update` applies it. Existing media and fields keep working
+as they are.
+
+### Added
+
+- **Videos in the Media Library.** Upload an MP4 or MOV (H.264) up to 95 MB, watch it in the admin, and choose the
+  moment used as its cover picture. The file itself is checked, not its name. iPhone HEVC videos, which many browsers
+  can't play, are refused with a note on how to save them.
+- **Visitors can watch a video but are not given the file.** A video has no permanent public address. A website asks
+  for a link that works for two hours and answers only a video player, so opening it in a tab, saving it from a link or
+  reading it from a script is refused. This stops ordinary downloading. It cannot stop someone recording their screen.
+- A content type's media field can now accept images, videos or both. Existing fields stay images only.
+- `@kenresoft-cms/astro` 0.11.0: `media.playback()` and `media.posterUrl()`, and `media.get()` now also returns
+  `duration` and `hasPoster`. `docs/ASTRO.md` has a short recipe for playing videos on your site.
+
+### Changed
+
+- If you put a video in a media folder that your website lists with `media.byFolder()`, the video is in that list
+  too. Check `contentType` before showing an item as an image.
+- `backup-media` and `restore-media` include video cover pictures.
+
+### Fixed
+
+- Editing a media item's details now updates its "last updated" date.
+
 ## [0.14.2] - 2026-12-24
 
 No database migration and no configuration change.

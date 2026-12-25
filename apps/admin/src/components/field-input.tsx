@@ -3,10 +3,10 @@ import { Check, ChevronsUpDown, X } from 'lucide-react';
 
 import { useContentType } from '@/lib/queries/content-types';
 import { useEntries } from '@/lib/queries/entries';
-import { mediaFileUrl, publicMediaFileUrl, useMediaList } from '@/lib/queries/media';
+import { mediaFileUrl, mediaPictureUrl, publicMediaFileUrl, useMediaList } from '@/lib/queries/media';
 import { cn } from '@/lib/utils';
-import type { FieldDefinition } from '@/lib/types';
-import { MediaPickerDialog } from '@/components/media-picker-dialog';
+import { isVideoContentType, type FieldDefinition } from '@/lib/types';
+import { MediaPickerDialog, type MediaKind, type PickedMedia } from '@/components/media-picker-dialog';
 import { MediaPreview } from '@/components/media-preview';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { Button } from '@/components/ui/button';
@@ -172,16 +172,27 @@ function MediaField({ field, value, onChange }: FieldInputProps) {
   // exactly the case someone most wants to see it: right after choosing something. Tracking the
   // picker's own onSelect payload locally means the preview never depends on that race at all;
   // the cache lookup above only matters for the very first render of an already-saved entry.
-  const [justPicked, setJustPicked] = useState<{ filename: string; altText: string | null } | null>(null);
+  const [justPicked, setJustPicked] = useState<PickedMedia | null>(null);
   const filename = justPicked?.filename ?? cached?.filename;
   const altText = justPicked?.altText ?? cached?.altText ?? null;
+  const item = cached ?? justPicked?.media;
+  // Set in Content types → the field → "What can be chosen". Fields made before videos existed have
+  // nothing set and stay images only, which is what the websites reading them expect.
+  const kind = (field.config?.mediaKind as MediaKind | undefined) ?? 'image';
+  const noun = kind === 'any' ? 'media' : kind;
 
   return (
     <div className="flex flex-col gap-2">
       <Label>{field.label}</Label>
       <div className="flex items-center gap-3">
         {selectedId ? (
-          <MediaPreview key={selectedId} src={mediaFileUrl(selectedId)} name={altText || filename || 'Selected media'} />
+          <MediaPreview
+            // The item can arrive after the first render, and decides whether this is a video.
+            key={`${selectedId}-${item?.contentType}`}
+            src={mediaFileUrl(selectedId)}
+            name={altText || filename || 'Selected media'}
+            video={item && isVideoContentType(item.contentType) ? { poster: mediaPictureUrl(item) } : undefined}
+          />
         ) : (
           <div className="flex size-16 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
             None
@@ -194,13 +205,15 @@ function MediaField({ field, value, onChange }: FieldInputProps) {
               open={open}
               onOpenChange={setOpen}
               selectedId={selectedId}
+              kind={kind}
+              title={`Choose ${noun}`}
               onSelect={(id, item) => {
                 setJustPicked(item);
                 onChange(id);
               }}
               trigger={
                 <Button type="button" variant="outline" size="sm">
-                  {selectedId ? 'Change media' : 'Choose media'}
+                  {`${selectedId ? 'Change' : 'Choose'} ${kind === 'video' ? 'video' : 'media'}`}
                 </Button>
               }
             />

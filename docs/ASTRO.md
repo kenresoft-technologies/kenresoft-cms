@@ -60,7 +60,9 @@ work, not a rename of this package (see Future work).
   (`apps/api/src/routes/public/media.ts`), unauthenticated like the entry routes, edge-cached
   for one hour via the same Cache API pattern as entries (`lib/public-cache.ts`), and invalidated when
   the item is edited or deleted.
-- `media.get({ id })`: `{ altText, contentType, width, height }` for a Media item, or `null`
+- `media.playback({ id })` and `media.posterUrl({ id })`: for videos. See "Videos" below. `media.url()` does
+  not work for a video.
+- `media.get({ id })`: `{ altText, contentType, width, height, duration, hasPoster }` for a Media item, or `null`
   if it doesn't exist. Backed by `GET /api/v1/public/media/:id` (added after Public media
   serving shipped, closing the gap noted below in Known limitations' history). Everything an
   `<img>` needs beyond the src from `media.url()` above: a real `alt` and dimensions to reserve
@@ -526,6 +528,57 @@ plugin-contributed block types (Phase 9). A route collision between a Page and o
 example's own static files (e.g. an admin creating a Page at `/about`) is a known,
 example-specific limitation. The static file always wins and the CMS Page is never reached; see
 the code comment at the top of `[...route].astro`.
+
+## Videos
+
+Visitors can watch a video from the Media Library, but the CMS never gives out a permanent address for the file.
+`GET /api/v1/public/media/:id/playback` returns `{ url, expiresAt }`, a signed link that works for two hours and
+answers only requests made by a video or audio player. Anything a browser labels as a tab, a download, a script or a
+frame gets a 403. Players that send no such label, such as older phones, still need a link that hasn't expired.
+
+The simplest way to use it is a small route on your own site that sends the player on to a new link each time it asks:
+
+```ts
+// src/pages/video/[id].ts
+import type { APIRoute } from 'astro';
+import { createKenresoftClient } from '@kenresoft-cms/astro';
+
+export const prerender = false;
+
+export const GET: APIRoute = async ({ params, request }) => {
+  const dest = request.headers.get('sec-fetch-dest');
+  const from = request.headers.get('sec-fetch-site');
+  const headers = { 'Cache-Control': 'private, no-store' };
+  // Only a video player, and only on this site.
+  if ((dest && dest !== 'video') || (from && from !== 'same-origin')) return new Response(null, { status: 403, headers });
+
+  const cms = createKenresoftClient({ url: import.meta.env.PUBLIC_KENRESOFT_CMS_URL });
+  const playback = await cms.media.playback({ id: params.id! });
+  if (!playback) return new Response(null, { status: 404, headers });
+  return new Response(null, { status: 302, headers: { ...headers, Location: playback.url } });
+};
+```
+
+```astro
+<video
+  src={`/video/${id}`}
+  poster={media.hasPoster ? cms.media.posterUrl({ id }) : undefined}
+  width={media.width} height={media.height}
+  preload="none" playsinline controls controlslist="nodownload" disablepictureinpicture
+></video>
+<script>
+  // Takes "Save video as" off the right-click menu.
+  document.querySelectorAll('video').forEach((v) => v.addEventListener('contextmenu', (e) => e.preventDefault()));
+</script>
+```
+
+- The address in the page never expires, because the route gets a new link every time. If a video fails after sitting
+  paused for hours, set its `src` again and play.
+- Setting `src` in a click handler and calling `play()` straight away works on iPhones. Waiting for a `fetch` first can
+  lose the tap, and Safari then refuses to play with sound.
+- If your site has a Content Security Policy, allow the CMS address in `media-src` and `img-src`.
+- This stops ordinary downloading. It cannot stop someone recording their screen, or a determined technical person
+  copying a link while it still works.
 
 ## Live Preview
 

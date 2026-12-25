@@ -26,6 +26,7 @@ describe('request paths', () => {
     await cms.entries.get({ contentType: 'blog-post', slug: 'hello-world' });
     await cms.entries.get({ contentType: 'blog-post', slug: 'hello-world', previewToken: 'a b' });
     await cms.media.get({ id: '0b9f3c1e-2f4e-4c3a-9d6e-1f2a3b4c5d6e' });
+    await cms.media.playback({ id: 'video-1' });
     await cms.media.byFolder({ slug: 'team' });
     await cms.reusableBlocks.get({ id: 'block-1' });
     await cms.forms.submit({ formSlug: 'contact', data: {} });
@@ -35,6 +36,7 @@ describe('request paths', () => {
       '/api/v1/public/blog-post/hello-world',
       '/api/v1/public/preview/blog-post/hello-world?token=a%20b',
       '/api/v1/public/media/0b9f3c1e-2f4e-4c3a-9d6e-1f2a3b4c5d6e',
+      '/api/v1/public/media/video-1/playback',
       '/api/v1/public/media/folders/team',
       '/api/v1/public/reusable-blocks/block-1',
       '/api/v1/public/forms/contact/submissions',

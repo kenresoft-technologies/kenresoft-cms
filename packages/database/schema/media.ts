@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { sqliteTable, text, integer, index } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real, index } from 'drizzle-orm/sqlite-core';
 // MEDIA_CONTENT_TYPES itself lives in packages/contracts — see field-definitions.ts for why.
-import type { MediaContentType, MediaVisibility } from '@kenresoft-cms/contracts';
+import type { AnyMediaContentType, MediaContentType, MediaVisibility } from '@kenresoft-cms/contracts';
 
 import { mediaFolders } from './media-folders';
 
@@ -18,12 +18,15 @@ export const media = sqliteTable(
     // `folderId` update, never an R2 key rename/copy.
     key: text('key').notNull().unique(),
     filename: text('filename').notNull(),
-    contentType: text('content_type').notNull().$type<MediaContentType>(),
+    contentType: text('content_type').notNull().$type<AnyMediaContentType>(),
     size: integer('size').notNull(),
     // Null only if the file's dimensions couldn't be parsed from its bytes at all (every
     // supported format — PNG/GIF/JPEG/WebP — has parsing; apps/api/src/lib/image-metadata.ts).
     width: integer('width'),
     height: integer('height'),
+    // Videos only: length in seconds, and the R2 key of the still picture shown before it plays.
+    duration: real('duration'),
+    posterKey: text('poster_key'),
     altText: text('alt_text'),
     // 'public' (default) — every pre-existing row keeps working unmodified. 'private' assets are
     // excluded from every public Media route at the query layer (never a route-level filter) and

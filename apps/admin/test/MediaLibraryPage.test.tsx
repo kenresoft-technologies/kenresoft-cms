@@ -1,14 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MediaLibraryPage } from '@/pages/MediaLibraryPage';
 
-const { getMock, uploadMock, deleteMock } = vi.hoisted(() => ({
+const { getMock, uploadMock, sendFileMock, captureFrameMock, deleteMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   uploadMock: vi.fn(),
+  sendFileMock: vi.fn(),
+  captureFrameMock: vi.fn(),
   deleteMock: vi.fn(),
 }));
 
@@ -16,9 +18,12 @@ vi.mock('@/lib/api-client', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api-client')>('@/lib/api-client');
   return {
     ...actual,
-    apiClient: { ...actual.apiClient, get: getMock, upload: uploadMock, delete: deleteMock },
+    apiClient: { ...actual.apiClient, get: getMock, upload: uploadMock, sendFile: sendFileMock, delete: deleteMock },
   };
 });
+
+// jsdom can't play or draw a video.
+vi.mock('@/lib/video-frame', () => ({ captureFrame: captureFrameMock, goodOpeningMoment: () => 0 }));
 
 // Without this, MediaLibraryPage's real developer-mode.ts hook mounts better-auth's actual
 // authClient.useSession() — a real nanostores-backed subscription whose store teardown is
@@ -49,6 +54,10 @@ describe('MediaLibraryPage', () => {
   beforeEach(() => {
     getMock.mockReset();
     uploadMock.mockReset();
+    sendFileMock.mockReset();
+    captureFrameMock.mockReset();
+    URL.createObjectURL = vi.fn(() => 'blob:chosen');
+    URL.revokeObjectURL = vi.fn();
     deleteMock.mockReset();
   });
 
@@ -116,6 +125,111 @@ describe('MediaLibraryPage', () => {
     expect(path).toBe('/api/v1/admin/media');
     expect(formData.get('file')).toBe(file);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  describe('videos', () => {
+    const video = {
+      id: 'v-1',
+      filename: 'story.mp4',
+      contentType: 'video/mp4',
+      size: 5 * 1024 * 1024,
+      width: 720,
+      height: 1280,
+      duration: 62.4,
+      hasPoster: true,
+      altText: null,
+      updatedAt: '2026-12-25T10:00:00.000Z',
+    };
+
+    async function chooseVideo(file: File) {
+      renderPage();
+      await waitFor(() => expect(screen.getByText('No unfiled media')).toBeInTheDocument());
+      await userEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+      await userEvent.upload(screen.getByLabelText('File'), file);
+      return screen.getByRole('dialog');
+    }
+
+    it('uploads the file as it is and saves the chosen moment as its cover', async () => {
+      getMock.mockResolvedValue([]);
+      sendFileMock.mockResolvedValue({ id: 'v-1' });
+      const picture = new Blob(['jpeg']);
+      captureFrameMock.mockResolvedValue(picture);
+
+      const file = new File(['x'], 'my story.mov', { type: 'video/quicktime' });
+      const dialog = await chooseVideo(file);
+      const player = dialog.querySelector('video')!;
+      expect(player).toHaveAttribute('src', 'blob:chosen');
+      fireEvent.loadedData(player);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Upload' }));
+
+      await waitFor(() => expect(sendFileMock).toHaveBeenCalledTimes(2));
+      expect(sendFileMock.mock.calls[0]!.slice(0, 3)).toEqual([
+        'POST',
+        '/api/v1/admin/media/videos?filename=my+story.mov',
+        file,
+      ]);
+      expect(sendFileMock.mock.calls[1]).toEqual(['PUT', '/api/v1/admin/media/v-1/poster', picture]);
+      expect(uploadMock).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('still uploads a video this browser cannot show, without a cover', async () => {
+      getMock.mockResolvedValue([]);
+      sendFileMock.mockResolvedValue({ id: 'v-1' });
+      const dialog = await chooseVideo(new File(['x'], 'story.mp4', { type: 'video/mp4' }));
+      fireEvent.error(dialog.querySelector('video')!);
+      expect(within(dialog).getByText(/will have no cover picture/)).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Upload' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(sendFileMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses one over the limit before sending any of it, and shows what the server says is wrong', async () => {
+      getMock.mockResolvedValue([]);
+      const tooBig = new File(['x'], 'long.mp4', { type: 'video/mp4' });
+      Object.defineProperty(tooBig, 'size', { value: 96 * 1024 * 1024 });
+      const dialog = await chooseVideo(tooBig);
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('This video is 96.0 MB. The limit is 95 MB.');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Upload' }));
+      expect(sendFileMock).not.toHaveBeenCalled();
+
+      const { ApiError } = await import('@/lib/api-client');
+      sendFileMock.mockRejectedValue(new ApiError(400, "This video is in the iPhone's HEVC format"));
+      await userEvent.upload(screen.getByLabelText('File'), new File(['x'], 'b.mp4', { type: 'video/mp4' }));
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Upload' }));
+      await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('HEVC'));
+    });
+
+    it('shows its cover, length and size, plays in the preview, and can take a new cover', async () => {
+      getMock.mockImplementation((path: string) =>
+        Promise.resolve(path === '/api/v1/admin/settings' ? null : path.includes('media-folders') ? [] : [video]),
+      );
+      renderPage();
+      await waitFor(() => expect(screen.getByText('720×1280 · 1:02 · 5.0 MB')).toBeInTheDocument());
+      expect(screen.getByAltText('story.mp4')).toHaveAttribute(
+        'src',
+        expect.stringContaining('/api/v1/admin/media/v-1/poster?v=2026-12-25T10%3A00%3A00.000Z'),
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'View story.mp4 full size' }));
+      const preview = await screen.findByRole('dialog');
+      expect(preview.querySelector('video')).toHaveAttribute('src', expect.stringContaining('/api/v1/admin/media/v-1/file'));
+      await userEvent.keyboard('{Escape}');
+
+      captureFrameMock.mockResolvedValue(new Blob(['jpeg']));
+      sendFileMock.mockResolvedValue(video);
+      await userEvent.click(screen.getByRole('button', { name: 'Manage story.mp4' }));
+      await userEvent.click(screen.getByRole('menuitem', { name: /Edit details/ }));
+      const details = await screen.findByRole('dialog');
+      const save = within(details).getByRole('button', { name: 'Use this moment as the cover' });
+      expect(save).toBeDisabled();
+      fireEvent.loadedData(details.querySelector('video')!);
+      await userEvent.click(save);
+      await waitFor(() =>
+        expect(sendFileMock).toHaveBeenCalledWith('PUT', '/api/v1/admin/media/v-1/poster', expect.any(Blob)),
+      );
+    });
   });
 
   it('deletes a media item after confirming in the alert dialog', async () => {

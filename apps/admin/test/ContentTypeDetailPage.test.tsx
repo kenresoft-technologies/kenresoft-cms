@@ -188,6 +188,35 @@ describe('ContentTypeDetailPage', () => {
     );
   });
 
+  it('lets a media field take videos, and leaves an ordinary one as images only', async () => {
+    getMock.mockImplementation((path: string) => {
+      if (path.endsWith('/fields')) return Promise.resolve([]);
+      return Promise.resolve({ id: 'ct-1', name: 'Blog Post', slug: 'blog-post' });
+    });
+    postMock.mockResolvedValue({ id: 'f-1' });
+    renderPage();
+    await waitFor(() => expect(screen.getByText('No fields yet')).toBeInTheDocument());
+
+    const addMediaField = async (name: string, choice: string | null) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Add field' }));
+      const dialog = screen.getByRole('dialog');
+      await userEvent.type(within(dialog).getByLabelText('Name'), name);
+      await userEvent.type(within(dialog).getByLabelText('Label'), name);
+      await userEvent.click(within(dialog).getByLabelText('Type'));
+      await userEvent.click(screen.getByRole('option', { name: 'media' }));
+      if (choice) {
+        await userEvent.click(within(dialog).getByLabelText('What can be chosen'));
+        await userEvent.click(screen.getByRole('option', { name: choice }));
+      }
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Add field' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+
+    await addMediaField('photo', null);
+    await addMediaField('clip', 'Videos');
+    expect(postMock.mock.calls.map(([, body]) => (body as { config: unknown }).config)).toEqual([null, { mediaKind: 'video' }]);
+  });
+
   it('edits a content type, including its route pattern, through the edit dialog', async () => {
     getMock.mockImplementation((path: string) => {
       if (path.endsWith('/fields')) return Promise.resolve([]);
