@@ -1,3 +1,4 @@
+import { isVideoContentType } from '@kenresoft-cms/contracts';
 import { getMediaById } from '../../repositories/media';
 import { sniffAttachment } from '../attachment-metadata';
 import type { Database } from '@kenresoft-cms/database';
@@ -102,6 +103,9 @@ export async function collectAttachments(
     const row = await getMediaById(db, id);
     if (!row) {
       return { ok: false, error: 'A selected media file no longer exists' };
+    }
+    if (isVideoContentType(row.contentType)) {
+      return { ok: false, error: `"${row.filename}" is a video, which can't be attached to an email` };
     }
     // Reject on the recorded size before pulling the object into memory at all.
     if (total + row.size > limits.maxTotalBytes) {

@@ -6,7 +6,7 @@ import { getDb } from '../../lib/db';
 import { createOpenApiApp } from '../../lib/openapi';
 import { requireRole } from '../../middleware/require-role';
 import { purgeAllPublicCache } from '../../lib/cache-purge';
-import { PUBLIC_PAGES_PATH, publicEntryPaths, publicPagePath } from '../../lib/public-cache';
+import { PUBLIC_PAGES_PATH, publicEntryPaths, publicMediaPaths, publicPagePath } from '../../lib/public-cache';
 import { listContentTypes } from '../../repositories/content-types';
 import { listPublishedEntrySlugs } from '../../repositories/entries';
 import { listMedia } from '../../repositories/media';
@@ -51,7 +51,7 @@ async function computeFullSweepPurgePaths(db: Database): Promise<string[]> {
       ...entries.flatMap((entry) => publicEntryPaths(entry.contentTypeSlug, entry.slug)),
       ...blocks.map((block) => `/api/v1/public/reusable-blocks/${block.id}`),
       ...folders.map((folder) => `/api/v1/public/media/folders/${folder.slug}`),
-      ...media.flatMap((item) => [`/api/v1/public/media/${item.id}`, `/api/v1/public/media/${item.id}/file`]),
+      ...media.flatMap((item) => publicMediaPaths(item.id, { poster: item.posterKey !== null })),
     ]),
   );
 }

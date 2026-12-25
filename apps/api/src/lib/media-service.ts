@@ -1,9 +1,11 @@
+import { MAX_VIDEO_BYTES } from '@kenresoft-cms/contracts';
 import type { Database, Media, MediaVisibility } from '@kenresoft-cms/database';
 
 import { sniffAttachment } from './attachment-metadata';
 import { sniffImage } from './image-metadata';
 import { invalidatePublicMediaCache } from './public-cache';
-import { createMedia, deleteMedia, getMediaById } from '../repositories/media';
+import { inspectVideo } from './video-metadata';
+import { createMedia, deleteMedia, getMediaById, updateMedia } from '../repositories/media';
 import { countAttachmentsForMedia } from '../repositories/media-attachments';
 
 // Extracted (behavior-preserving) from routes/admin/media.ts so this exact upload/delete code
@@ -100,6 +102,83 @@ export async function uploadMedia(
   return { ok: true, media: row };
 }
 
+export interface UploadVideoInput {
+  body: ReadableStream;
+  // The request's own Content-Length, which the server holds the body to.
+  size: number;
+  filename: string;
+  altText: string | null;
+  folderId: string | null;
+}
+
+// A video goes straight from the request into R2, never through the Worker's memory, and is checked
+// there. One that fails the check is removed again.
+export async function uploadVideo(db: Database, bucket: R2Bucket, input: UploadVideoInput): Promise<UploadMediaResult> {
+  if (input.size === 0 || input.size > MAX_VIDEO_BYTES) {
+    return { ok: false, error: `A video can be up to ${MAX_VIDEO_BYTES / 1024 / 1024} MB` };
+  }
+
+  const key = `media/${crypto.randomUUID()}.mp4`;
+  await bucket.put(key, input.body, { httpMetadata: { contentType: 'video/mp4' } });
+
+  try {
+    const checked = await inspectVideo({
+      size: input.size,
+      read: async (offset, length) => {
+        const part = await bucket.get(key, { range: { offset, length } });
+        return part ? new Uint8Array(await part.arrayBuffer()) : new Uint8Array();
+      },
+    });
+    if (!checked.ok) {
+      await bucket.delete(key);
+      return checked;
+    }
+    const row = await createMedia(db, {
+      key,
+      filename: input.filename || key,
+      contentType: 'video/mp4',
+      size: input.size,
+      width: checked.width,
+      height: checked.height,
+      duration: checked.duration,
+      altText: input.altText,
+      folderId: input.folderId,
+      visibility: 'public',
+    });
+    return { ok: true, media: row };
+  } catch (error) {
+    await bucket.delete(key).catch(() => undefined);
+    throw error;
+  }
+}
+
+// The still picture a visitor sees before pressing play. Each one gets its own key, so replacing it
+// never leaves the row pointing at a half-written file.
+export async function setVideoPoster(
+  db: Database,
+  bucket: R2Bucket,
+  video: Media,
+  bytes: Uint8Array,
+): Promise<UploadMediaResult> {
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_UPLOAD_BYTES) return { ok: false, error: UPLOAD_SIZE_ERROR };
+  const image = sniffImage(bytes);
+  if (!image) return { ok: false, error: 'Unsupported or unrecognized image file' };
+
+  const posterKey = `media/${crypto.randomUUID()}-poster.${image.contentType.split('/')[1]!}`;
+  await bucket.put(posterKey, bytes, { httpMetadata: { contentType: image.contentType } });
+  const row = await updateMedia(db, video.id, { posterKey }).catch(async (error: unknown) => {
+    await bucket.delete(posterKey).catch(() => undefined);
+    throw error;
+  });
+  if (!row) {
+    await bucket.delete(posterKey);
+    return { ok: false, error: 'Media not found' };
+  }
+  if (video.posterKey) await bucket.delete(video.posterKey);
+  await invalidatePublicMediaCache(video.id);
+  return { ok: true, media: row };
+}
+
 export function getMedia(db: Database, id: string): Promise<Media | undefined> {
   return getMediaById(db, id);
 }
@@ -112,7 +191,7 @@ export async function deleteMediaFile(db: Database, bucket: R2Bucket, id: string
     return null;
   }
 
-  await bucket.delete(row.key);
+  await bucket.delete(row.posterKey ? [row.key, row.posterKey] : row.key);
   await deleteMedia(db, row.id);
   // Without this, a deleted file would keep being served from the public route's edge cache for
   // up to an hour (lib/public-cache.ts's media TTL).
