@@ -12,11 +12,19 @@ import { buildPreviewUrl } from '@/lib/preview-url';
 import { useContentType } from '@/lib/queries/content-types';
 import { useCreateEntry, useDeleteEntry, useEntry, useUpdateEntry, fetchPreviewToken } from '@/lib/queries/entries';
 import { useFieldDefinitions } from '@/lib/queries/field-definitions';
-import { mediaFileUrl } from '@/lib/queries/media';
+import { mediaFileUrl, useMediaList } from '@/lib/queries/media';
 import { useSettings } from '@/lib/queries/settings';
 import { useDeveloperMode } from '@/lib/developer-mode';
 import { slugify } from '@/lib/slugify';
-import { ENTRY_STATUSES, type Entry, type EntryStatus, type FieldDefinition, type FieldType } from '@/lib/types';
+import {
+  ENTRY_STATUSES,
+  isVideoContentType,
+  type Entry,
+  type EntryStatus,
+  type FieldDefinition,
+  type FieldType,
+} from '@/lib/types';
+import { MediaThumbnail } from '@/components/media-thumbnail';
 import { cn } from '@/lib/utils';
 import {
   AlertDialog,
@@ -92,6 +100,11 @@ function TruncatedValue({ html, text }: { html?: string; text?: string }) {
 // back to a plain notice if the id no longer resolves to anything (e.g. the file was deleted).
 function MediaPreviewThumbnail({ mediaId }: { mediaId: string }) {
   const [failed, setFailed] = useState(false);
+  const { data: mediaItems } = useMediaList();
+  const item = mediaItems?.find((media) => media.id === mediaId);
+  if (item && isVideoContentType(item.contentType)) {
+    return <MediaThumbnail item={item} className="h-24 w-16 rounded-md border" />;
+  }
   if (failed) {
     return <span className="text-right text-sm text-muted-foreground">Media not found ({mediaId})</span>;
   }

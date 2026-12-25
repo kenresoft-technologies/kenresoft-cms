@@ -101,6 +101,22 @@ describe('FieldInput', () => {
     expect(onChange).toHaveBeenCalledWith('m-1');
   });
 
+  it.each([
+    ['images only, unless it is set to take videos', null, 'Choose media', 'photo.png', 'story.mp4'],
+    ['videos only, when it is', { mediaKind: 'video' }, 'Choose video', 'story.mp4', 'photo.png'],
+  ])('offers a media field %s', async (_, config, button, offered, hidden) => {
+    getMock.mockResolvedValue([
+      { id: 'photo.png', filename: 'photo.png', contentType: 'image/png', size: 1, width: 10, height: 10, altText: null },
+      { id: 'story.mp4', filename: 'story.mp4', contentType: 'video/mp4', size: 1, width: 10, height: 10, altText: null },
+    ]);
+
+    const { onChange } = renderField(baseField({ fieldType: 'media', config }), undefined);
+    await userEvent.click(screen.getByRole('button', { name: button }));
+    await userEvent.click(await screen.findByTitle(offered));
+    expect(screen.queryByTitle(hidden)).not.toBeInTheDocument();
+    expect(onChange).toHaveBeenCalledWith(offered);
+  });
+
   it('shows a preview immediately for a freshly Picsum-imported item, even though it is never in the media list query', async () => {
     // The media list mock never includes the imported item — reproduces the real race: a
     // freshly imported item's list-invalidation refetch hasn't resolved by the time the picker

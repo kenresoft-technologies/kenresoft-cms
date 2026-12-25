@@ -4,7 +4,7 @@ import { Code2 } from 'lucide-react';
 import { publicMediaFileUrl } from '@/lib/queries/media';
 import { formatBytes } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { Media } from '@/lib/types';
+import { isVideoContentType, type Media } from '@/lib/types';
 import { CodeBlock } from '@/components/code-block';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,6 +29,8 @@ export function MediaDeveloperPanel({ item, className }: { item: Media; classNam
   const alt = item.altText ?? item.filename;
   const hasDimensions = Boolean(item.width && item.height);
 
+  const isVideo = isVideoContentType(item.contentType);
+
   const html = `<img\n  src="${url}"\n  alt="${alt}"\n${hasDimensions ? `  width="${item.width}"\n  height="${item.height}"\n` : ''}/>`;
 
   const astro = `import { createKenresoftClient } from '@kenresoft-cms/astro';
@@ -40,11 +42,31 @@ const src = cms.media.url({ id: '${item.id}' });`;
 
   const curl = `curl -o '${item.filename}' '${url}'`;
 
-  const snippets: Record<(typeof MEDIA_TABS)[number]['value'], string> = {
-    html,
-    astro: `${astro}\n\n${astroTemplate}`,
-    curl,
+  // A video has no permanent address: the page asks for a link when a visitor presses play.
+  const playbackUrl = `${import.meta.env.VITE_API_URL}/api/v1/public/media/${item.id}/playback`;
+  const videoSnippets = {
+    html: `<video id="story" controls controlslist="nodownload" playsinline preload="none"${item.hasPoster ? `\n  poster="${playbackUrl.replace(/playback$/, 'poster')}"` : ''}></video>
+<script type="module">
+  // Your website's address must be in the API's CORS_ORIGINS.
+  const response = await fetch('${playbackUrl}');
+  document.getElementById('story').src = (await response.json()).url;
+</script>`,
+    astro: `import { createKenresoftClient } from '@kenresoft-cms/astro';
+
+const cms = createKenresoftClient({ url: import.meta.env.PUBLIC_CMS_URL });
+const poster = cms.media.posterUrl({ id: '${item.id}' });
+// In the browser, when the visitor presses play:
+const { url } = await cms.media.playback({ id: '${item.id}' });`,
+    curl: `curl '${playbackUrl}'`,
   };
+
+  const snippets: Record<(typeof MEDIA_TABS)[number]['value'], string> = isVideo
+    ? videoSnippets
+    : {
+        html,
+        astro: `${astro}\n\n${astroTemplate}`,
+        curl,
+      };
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -69,8 +91,13 @@ const src = cms.media.url({ id: '${item.id}' });`;
 
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
           <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">Public URL</h3>
-            <CodeBlock label="URL" code={url} />
+            <h3 className="text-sm font-medium">{isVideo ? 'Playback link' : 'Public URL'}</h3>
+            <CodeBlock label="URL" code={isVideo ? playbackUrl : url} />
+            {isVideo ? (
+              <p className="text-xs text-muted-foreground">
+                Answers with a link that plays this video for about two hours, and only in a video player.
+              </p>
+            ) : null}
           </section>
 
           <section className="grid grid-cols-2 gap-3 text-sm">

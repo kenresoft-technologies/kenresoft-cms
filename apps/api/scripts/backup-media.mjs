@@ -101,10 +101,19 @@ function parseArgs(argv) {
   return args;
 }
 
+const POSTER_TYPES = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+
+// Every stored file a media row points at: the file itself, and a video's cover picture.
+function objectsOf(row) {
+  const objects = [{ key: row.key, contentType: row.contentType }];
+  if (row.posterKey) objects.push({ key: row.posterKey, contentType: POSTER_TYPES[row.posterKey.split('.').pop()] });
+  return objects;
+}
+
 function backup(target, targetArgs, dir) {
   const rows = runD1Query(
     targetArgs,
-    'SELECT key, filename, content_type as contentType, size, width, height, alt_text as altText, ' +
+    'SELECT key, poster_key as posterKey, filename, content_type as contentType, size, width, height, alt_text as altText, ' +
       'created_at as createdAt, updated_at as updatedAt FROM media ORDER BY created_at;',
   );
 
@@ -112,15 +121,16 @@ function backup(target, targetArgs, dir) {
   mkdirSync(objectsDir, { recursive: true });
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(rows, null, 2));
 
-  console.log(`Backing up ${rows.length} media object(s) from ${target.slice(2)} to ${resolve(dir)}...`);
-  rows.forEach((row, i) => {
-    const destPath = join(objectsDir, row.key);
+  const objects = rows.flatMap(objectsOf);
+  console.log(`Backing up ${objects.length} media object(s) from ${target.slice(2)} to ${resolve(dir)}...`);
+  objects.forEach(({ key }, i) => {
+    const destPath = join(objectsDir, key);
     mkdirSync(dirname(destPath), { recursive: true });
-    runWrangler(['r2', 'object', 'get', `${BUCKET_NAME}/${row.key}`, '--file', destPath, ...targetArgs, '--config', CONFIG_PATH]);
-    console.log(`  [${i + 1}/${rows.length}] ${row.key}`);
+    runWrangler(['r2', 'object', 'get', `${BUCKET_NAME}/${key}`, '--file', destPath, ...targetArgs, '--config', CONFIG_PATH]);
+    console.log(`  [${i + 1}/${objects.length}] ${key}`);
   });
 
-  console.log(`Done. manifest.json + ${rows.length} object(s) written to ${resolve(dir)}.`);
+  console.log(`Done. manifest.json + ${objects.length} object(s) written to ${resolve(dir)}.`);
 }
 
 function restore(target, targetArgs, dir) {
@@ -129,22 +139,22 @@ function restore(target, targetArgs, dir) {
     console.error(`No manifest.json found in ${resolve(dir)} — is this a backup produced by this script's "backup" mode?`);
     process.exit(1);
   }
-  const rows = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const objects = JSON.parse(readFileSync(manifestPath, 'utf8')).flatMap(objectsOf);
 
-  console.log(`Restoring ${rows.length} media object(s) from ${resolve(dir)} to ${target.slice(2)}...`);
-  rows.forEach((row, i) => {
-    const srcPath = join(dir, 'objects', row.key);
+  console.log(`Restoring ${objects.length} media object(s) from ${resolve(dir)} to ${target.slice(2)}...`);
+  objects.forEach(({ key, contentType }, i) => {
+    const srcPath = join(dir, 'objects', key);
     if (!existsSync(srcPath)) {
-      console.error(`  [${i + 1}/${rows.length}] MISSING, skipped: ${row.key}`);
+      console.error(`  [${i + 1}/${objects.length}] MISSING, skipped: ${key}`);
       return;
     }
     runWrangler([
-      'r2', 'object', 'put', `${BUCKET_NAME}/${row.key}`,
+      'r2', 'object', 'put', `${BUCKET_NAME}/${key}`,
       '--file', srcPath,
-      '--content-type', row.contentType,
+      '--content-type', contentType,
       ...targetArgs, '--config', CONFIG_PATH,
     ]);
-    console.log(`  [${i + 1}/${rows.length}] ${row.key}`);
+    console.log(`  [${i + 1}/${objects.length}] ${key}`);
   });
 
   console.log('Done. Restores only R2 object bytes — restore the corresponding D1 backup separately (docs/DEPLOYMENT.md) so the `media` table still points at these keys.');

@@ -7,7 +7,7 @@ export async function createMedia(
   db: Database,
   input: Pick<
     NewMedia,
-    'key' | 'filename' | 'contentType' | 'size' | 'width' | 'height' | 'altText' | 'folderId' | 'visibility'
+    'key' | 'filename' | 'contentType' | 'size' | 'width' | 'height' | 'duration' | 'altText' | 'folderId' | 'visibility'
   >,
 ): Promise<Media> {
   const [row] = await db.insert(media).values(input).returning();
@@ -54,12 +54,17 @@ export function getPublicMediaById(db: Database, id: string): Promise<Media | un
 export async function updateMedia(
   db: Database,
   id: string,
-  input: { filename?: string | undefined; altText?: string | null | undefined; visibility?: MediaVisibility | undefined },
+  input: {
+    filename?: string | undefined;
+    altText?: string | null | undefined;
+    visibility?: MediaVisibility | undefined;
+    posterKey?: string | undefined;
+  },
 ): Promise<Media | undefined> {
   if (Object.keys(input).length === 0) {
     return getMediaById(db, id);
   }
-  const [row] = await db.update(media).set(input).where(eq(media.id, id)).returning();
+  const [row] = await db.update(media).set({ ...input, updatedAt: new Date() }).where(eq(media.id, id)).returning();
   return row;
 }
 

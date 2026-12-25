@@ -1,18 +1,22 @@
 import { z } from 'zod';
 
-import { MEDIA_CONTENT_TYPES, MEDIA_DOCUMENT_CONTENT_TYPES, MEDIA_VISIBILITIES } from './enums';
+import { MEDIA_DOCUMENT_CONTENT_TYPES, MEDIA_VISIBILITIES, PUBLIC_MEDIA_CONTENT_TYPES } from './enums';
 
 export const mediaSchema = z.object({
   id: z.string(),
   key: z.string(),
   filename: z.string(),
-  // Admin-facing Media can be either the public image contract or (only when `visibility` is
-  // 'private') one of MEDIA_DOCUMENT_CONTENT_TYPES — publicMediaSchema below deliberately keeps
-  // the narrower, image-only enum, since it's the one contract external/public consumers see.
-  contentType: z.enum([...MEDIA_CONTENT_TYPES, ...MEDIA_DOCUMENT_CONTENT_TYPES]),
+  // Admin-facing Media can be an image, a video or (only when `visibility` is 'private') one of
+  // MEDIA_DOCUMENT_CONTENT_TYPES. publicMediaSchema below deliberately leaves documents out, since
+  // it's the one contract external/public consumers see.
+  contentType: z.enum([...PUBLIC_MEDIA_CONTENT_TYPES, ...MEDIA_DOCUMENT_CONTENT_TYPES]),
   size: z.number().int(),
   width: z.number().int().nullable(),
   height: z.number().int().nullable(),
+  // Seconds. Null for anything that isn't a video.
+  duration: z.number().nullable(),
+  // Whether a video has a still picture to show before it plays (GET .../media/:id/poster).
+  hasPoster: z.boolean(),
   altText: z.string().nullable(),
   visibility: z.enum(MEDIA_VISIBILITIES),
   // null = unfiled/root — every media item that predates folders keeps working unmodified.
@@ -73,8 +77,8 @@ export const updateMediaSchema = z.object({
   filename: z.string().min(1).max(255).optional(),
   altText: z.string().max(500).nullable().optional(),
   // Toggling visibility is allowed (e.g. marking an existing public asset private); the API
-  // route rejects switching a document-content-type asset to 'public', since that would violate
-  // the public image-only contract (publicMediaSchema/MEDIA_CONTENT_TYPES).
+  // route rejects switching a document-content-type asset to 'public', since the public contract
+  // (publicMediaSchema) never includes documents.
   visibility: z.enum(MEDIA_VISIBILITIES).optional(),
 });
 
@@ -86,9 +90,21 @@ export const updateMediaSchema = z.object({
 // shift while the image loads.
 export const publicMediaSchema = z.object({
   altText: z.string().nullable(),
-  contentType: z.enum(MEDIA_CONTENT_TYPES),
+  // A video can't be used as an <img>: check this before rendering a file picked by an editor.
+  contentType: z.enum(PUBLIC_MEDIA_CONTENT_TYPES),
   width: z.number().int().nullable(),
   height: z.number().int().nullable(),
+  // Seconds. Null for an image.
+  duration: z.number().nullable(),
+  // Whether GET .../media/:id/poster has a still picture for this video. Always false for an image.
+  hasPoster: z.boolean(),
+});
+
+// A video has no permanent public address. This is a link that plays it for a short time, so a copied
+// one stops working (apps/api/src/routes/public/media.ts).
+export const mediaPlaybackSchema = z.object({
+  url: z.string(),
+  expiresAt: z.string(),
 });
 
 // Same shape as publicMediaSchema plus an id — needed for a folder listing, where a frontend
@@ -154,6 +170,7 @@ export type Media = z.infer<typeof mediaSchema>;
 export type ImportExternalMediaInput = z.infer<typeof importExternalMediaSchema>;
 export type PublicMediaListItem = z.infer<typeof publicMediaListItemSchema>;
 export type PublicMedia = z.infer<typeof publicMediaSchema>;
+export type MediaPlayback = z.infer<typeof mediaPlaybackSchema>;
 export type MediaFolder = z.infer<typeof mediaFolderSchema>;
 export type CreateMediaFolderInput = z.infer<typeof createMediaFolderSchema>;
 export type UpdateMediaFolderInput = z.infer<typeof updateMediaFolderSchema>;

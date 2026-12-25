@@ -63,6 +63,8 @@ describe('public media route (real D1 + R2)', () => {
       contentType: 'image/png',
       width: 64,
       height: 32,
+      duration: null,
+      hasPoster: false,
     });
   });
 

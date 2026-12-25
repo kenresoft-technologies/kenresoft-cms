@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, Folder, FolderCog, FolderOpen, FolderPlus, Grid3x3, ImageOff, Images, List, MoreHorizontal, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Check, Folder, FolderCog, FolderOpen, FolderPlus, Grid3x3, Images, List, MoreHorizontal, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ColumnDef } from '@tanstack/react-table';
 
@@ -12,16 +12,22 @@ import {
   useMediaFolders,
   useMediaList,
   useMoveMedia,
+  useSetVideoPoster,
   useUpdateMedia,
   useUpdateMediaFolder,
   useUploadMedia,
+  useUploadVideo,
   mediaFileUrl,
+  mediaPictureUrl,
 } from '@/lib/queries/media';
 import { slugify } from '@/lib/slugify';
 import { usePagination } from '@/lib/use-pagination';
+import { captureFrame } from '@/lib/video-frame';
 import { MediaDeveloperPanel } from '@/components/developer-panel/media-developer-panel';
 import { ManageMediaFoldersDialog } from '@/components/manage-media-folders-dialog';
+import { MediaThumbnail } from '@/components/media-thumbnail';
 import { PaginationControls } from '@/components/pagination-controls';
+import { VideoCoverPicker } from '@/components/video-cover-picker';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -59,8 +65,14 @@ import {
 } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatBytes } from '@/lib/format';
-import type { AnyMediaContentType, Media, MediaContentType, MediaFolder } from '@/lib/types';
+import { formatBytes, formatDuration } from '@/lib/format';
+import {
+  isVideoContentType,
+  MAX_VIDEO_BYTES,
+  type AnyMediaContentType,
+  type Media,
+  type MediaFolder,
+} from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 // The Media Library's default grid only ever shows public items (Phase 5: private assets,
@@ -73,6 +85,7 @@ const MEDIA_TYPE_LABELS: Record<AnyMediaContentType, string> = {
   'image/jpeg': 'JPEG',
   'image/gif': 'GIF',
   'image/webp': 'WebP',
+  'video/mp4': 'Video',
   'application/pdf': 'PDF',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'DOCX',
 };
@@ -82,51 +95,100 @@ const MEDIA_TYPE_TONE: Record<AnyMediaContentType, string> = {
   'image/jpeg': 'border-swatch-4/30 bg-swatch-4/14 text-swatch-4',
   'image/gif': 'border-swatch-3/30 bg-swatch-3/14 text-swatch-3',
   'image/webp': 'border-swatch-5/30 bg-swatch-5/14 text-swatch-5',
+  'video/mp4': 'border-primary/30 bg-primary/10 text-primary',
   'application/pdf': 'border-swatch-1/30 bg-swatch-1/14 text-swatch-1',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
     'border-swatch-1/30 bg-swatch-1/14 text-swatch-1',
 };
 
-type TypeFilter = 'all' | MediaContentType;
+type TypeFilter = 'all' | AnyMediaContentType;
 type ViewMode = 'grid' | 'list';
+
+const MAX_VIDEO_MB = MAX_VIDEO_BYTES / 1024 / 1024;
+
+function dimensionsLabel(item: Media): string | null {
+  const parts = [
+    item.width && item.height ? `${item.width}×${item.height}` : null,
+    item.duration ? formatDuration(item.duration) : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
 
 function UploadMediaDialog({ defaultFolderId }: { defaultFolderId?: string | undefined }) {
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  // An address for playing the chosen video here before it is uploaded; null for an image.
+  const [videoSrc, setVideoSrc] = useState<string | null>(null);
+  const [videoReady, setVideoReady] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [altText, setAltText] = useState('');
   const [folderId, setFolderId] = useState<string>(defaultFolderId ?? 'none');
+  const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const uploadMedia = useUploadMedia();
+  const uploadVideo = useUploadVideo();
+  const setPoster = useSetVideoPoster();
   const { data: folders } = useMediaFolders();
+  const busy = uploadMedia.isPending || uploadVideo.isPending || setPoster.isPending;
+
+  function chooseFile(next: File | null) {
+    if (videoSrc) URL.revokeObjectURL(videoSrc);
+    const isVideo = next !== null && (next.type.startsWith('video/') || /\.(mp4|m4v|mov)$/i.test(next.name));
+    setFile(next);
+    setVideoSrc(isVideo ? URL.createObjectURL(next) : null);
+    setVideoReady(false);
+    setError(isVideo && next.size > MAX_VIDEO_BYTES ? `This video is ${formatBytes(next.size)}. The limit is ${MAX_VIDEO_MB} MB.` : null);
+  }
+
+  async function sendVideo(video: File, details: { altText: string | undefined; folderId: string | undefined }) {
+    // Taken before the upload starts, while the video is still stopped on the chosen moment.
+    const picture = videoReady && videoRef.current ? await captureFrame(videoRef.current).catch(() => null) : null;
+    setProgress(0);
+    const item = await uploadVideo.mutateAsync({ file: video, ...details, onProgress: setProgress });
+    if (!picture) return;
+    await setPoster.mutateAsync({ id: item.id, picture }).catch(() => {
+      toast.error('The video was uploaded, but its cover picture was not saved. Set it again under Edit details.');
+    });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
 
     if (!file) {
       setError('Choose a file to upload');
       return;
     }
+    if (videoSrc && file.size > MAX_VIDEO_BYTES) return;
+    setError(null);
 
+    const details = { altText: altText || undefined, folderId: folderId === 'none' ? undefined : folderId };
     try {
-      await uploadMedia.mutateAsync({
-        file,
-        altText: altText || undefined,
-        folderId: folderId === 'none' ? undefined : folderId,
-      });
-      toast.success('Media uploaded');
-      setFile(null);
+      if (videoSrc) await sendVideo(file, details);
+      else await uploadMedia.mutateAsync({ file, ...details });
+      toast.success(videoSrc ? 'Video uploaded' : 'Media uploaded');
+      chooseFile(null);
       setAltText('');
       setOpen(false);
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Failed to upload media';
       setError(message);
       toast.error(message);
+    } finally {
+      setProgress(null);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setFolderId(defaultFolderId ?? 'none'); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // Closing would leave nothing on screen to say whether the upload finished.
+        if (busy) return;
+        setOpen(next);
+        if (next) setFolderId(defaultFolderId ?? 'none');
+        else chooseFile(null);
+      }}
+    >
       <DialogTrigger asChild>
         <Button>Upload media</Button>
       </DialogTrigger>
@@ -134,8 +196,8 @@ function UploadMediaDialog({ defaultFolderId }: { defaultFolderId?: string | und
         <DialogHeader>
           <DialogTitle>Upload media</DialogTitle>
           <DialogDescription>
-            PNG, JPEG, GIF or WebP, up to 10 MB (§14). The file's actual bytes decide its type
-            — not the file extension.
+            An image (PNG, JPEG, GIF or WebP) up to 10 MB, or a video (MP4 or MOV) up to {MAX_VIDEO_MB} MB. Visitors
+            can watch a video on your website but are not given a file to download.
           </DialogDescription>
         </DialogHeader>
         <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
@@ -144,10 +206,14 @@ function UploadMediaDialog({ defaultFolderId }: { defaultFolderId?: string | und
             <Input
               id="media-file"
               type="file"
-              accept="image/png,image/jpeg,image/gif,image/webp"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/quicktime"
+              disabled={busy}
+              onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
             />
           </div>
+          {videoSrc ? (
+            <VideoCoverPicker key={videoSrc} src={videoSrc} videoRef={videoRef} onReadyChange={setVideoReady} />
+          ) : null}
           <div className="flex flex-col gap-2">
             <Label htmlFor="media-alt-text">Alt text (optional)</Label>
             <Input
@@ -172,10 +238,22 @@ function UploadMediaDialog({ defaultFolderId }: { defaultFolderId?: string | und
               </SelectContent>
             </Select>
           </div>
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {progress === null ? null : (
+            <div className="flex items-center gap-3">
+              <progress className="h-2 flex-1 accent-primary" max={1} value={progress} aria-label="Upload progress" />
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {progress < 1 ? `${Math.floor(progress * 100)}%` : 'Checking…'}
+              </span>
+            </div>
+          )}
+          {error ? (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
           <DialogFooter>
-            <Button type="submit" disabled={uploadMedia.isPending}>
-              {uploadMedia.isPending ? 'Uploading…' : 'Upload'}
+            <Button type="submit" disabled={busy}>
+              {busy ? 'Uploading…' : 'Upload'}
             </Button>
           </DialogFooter>
         </form>
@@ -217,6 +295,39 @@ function DeleteMediaAlert({ item, trigger }: { item: Media; trigger: ReactNode }
   );
 }
 
+// Changes the still picture of a video that is already in the library.
+function VideoCoverEditor({ item }: { item: Media }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [ready, setReady] = useState(false);
+  const setPoster = useSetVideoPoster();
+
+  async function handleSave() {
+    if (!videoRef.current) return;
+    try {
+      await setPoster.mutateAsync({ id: item.id, picture: await captureFrame(videoRef.current) });
+      toast.success('Cover picture updated');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Couldn't take a picture from this video");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <VideoCoverPicker src={mediaFileUrl(item.id)} videoRef={videoRef} onReadyChange={setReady} />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        disabled={!ready || setPoster.isPending}
+        onClick={() => void handleSave()}
+      >
+        {setPoster.isPending ? 'Saving…' : 'Use this moment as the cover'}
+      </Button>
+    </div>
+  );
+}
+
 function RenameMediaDialog({ item, trigger }: { item: Media; trigger: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [filename, setFilename] = useState(item.filename);
@@ -250,6 +361,7 @@ function RenameMediaDialog({ item, trigger }: { item: Media; trigger: ReactNode 
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
+          {isVideoContentType(item.contentType) ? <VideoCoverEditor item={item} /> : null}
           <div className="flex flex-col gap-2">
             <Label htmlFor="media-rename-filename">Filename</Label>
             <Input id="media-rename-filename" value={filename} onChange={(event) => setFilename(event.target.value)} />
@@ -267,17 +379,6 @@ function RenameMediaDialog({ item, trigger }: { item: Media; trigger: ReactNode 
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function MediaThumbnail({ item, className }: { item: Media; className?: string }) {
-  if (item.width && item.height) {
-    return <img src={mediaFileUrl(item.id)} alt={item.altText ?? item.filename} className={className} />;
-  }
-  return (
-    <div className={`flex items-center justify-center bg-muted ${className ?? ''}`}>
-      <ImageOff className="size-5 text-muted-foreground" />
-    </div>
   );
 }
 
@@ -379,10 +480,7 @@ function MediaGrid({
                 <Badge variant="outline" className={cn('text-[0.65rem]', MEDIA_TYPE_TONE[item.contentType])}>
                   {MEDIA_TYPE_LABELS[item.contentType]}
                 </Badge>
-                <span>
-                  {item.width && item.height ? `${item.width}×${item.height} · ` : ''}
-                  {formatBytes(item.size)}
-                </span>
+                <span>{[dimensionsLabel(item), formatBytes(item.size)].filter(Boolean).join(' · ')}</span>
               </div>
             </CardContent>
           </Card>
@@ -438,7 +536,7 @@ function MediaList({
         enableSorting: false,
         cell: ({ row }) => (
           <span className="text-muted-foreground">
-            {row.original.width && row.original.height ? `${row.original.width}×${row.original.height}` : '—'}
+            {dimensionsLabel(row.original) ?? '—'}
           </span>
         ),
       },
@@ -545,19 +643,29 @@ function MediaPreviewDialog({ item, onOpenChange }: { item: Media | null; onOpen
           <DialogTitle className="truncate">{item?.filename}</DialogTitle>
           {item ? (
             <DialogDescription>
-              {item.width && item.height ? `${item.width}×${item.height} · ` : ''}
-              {formatBytes(item.size)} · {MEDIA_TYPE_LABELS[item.contentType]}
+              {[dimensionsLabel(item), formatBytes(item.size), MEDIA_TYPE_LABELS[item.contentType]].filter(Boolean).join(' · ')}
               {item.altText ? ` · ${item.altText}` : ''}
             </DialogDescription>
           ) : null}
         </DialogHeader>
         {item ? (
           <div className="flex max-h-[70vh] items-center justify-center overflow-hidden rounded-md bg-muted">
-            <img
-              src={mediaFileUrl(item.id)}
-              alt={item.altText ?? item.filename}
-              className="max-h-[70vh] w-auto max-w-full object-contain"
-            />
+            {isVideoContentType(item.contentType) ? (
+              <video
+                src={mediaFileUrl(item.id)}
+                poster={mediaPictureUrl(item) ?? undefined}
+                controls
+                playsInline
+                crossOrigin="use-credentials"
+                className="max-h-[70vh] w-auto max-w-full"
+              />
+            ) : (
+              <img
+                src={mediaFileUrl(item.id)}
+                alt={item.altText ?? item.filename}
+                className="max-h-[70vh] w-auto max-w-full object-contain"
+              />
+            )}
           </div>
         ) : null}
       </DialogContent>
@@ -783,7 +891,7 @@ export function MediaLibraryPage() {
 
       <PageHeader
         title="Media"
-        description="Images available to use across your content."
+        description="Images and videos available to use across your content."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setManagingFolders(true)}>
@@ -852,7 +960,7 @@ export function MediaLibraryPage() {
         <EmptyState
           icon={Images}
           title={currentFolderId === null ? 'No unfiled media' : 'This folder is empty'}
-          description="Upload an image to start using it in your content."
+          description="Upload an image or video to start using it in your content."
         />
       ) : null}
 

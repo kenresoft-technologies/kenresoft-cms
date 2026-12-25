@@ -201,6 +201,11 @@ const imageUrl = cms.media.url({ id: post.data.featuredImage as string });
 const meta = await cms.media.get({ id: post.data.featuredImage as string });
 ```
 
+Videos work differently, because visitors can watch them but are not given the file. `media.posterUrl({ id })` is the
+cover picture, and `media.playback({ id })` is a link for a `<video>` that works for two hours. The
+[Videos section of docs/ASTRO.md](https://github.com/kenresoft-technologies/kenresoft-cms/blob/main/docs/ASTRO.md#videos)
+has a recipe you can copy.
+
 ## Forms
 
 ```ts

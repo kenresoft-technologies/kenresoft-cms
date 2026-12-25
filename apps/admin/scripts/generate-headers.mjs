@@ -51,6 +51,8 @@ const csp = [
   // The API origin is required here (not just 'self') for the admin-gated media file endpoint,
   // used directly as <img src> (apps/admin/src/lib/queries/media.ts's mediaFileUrl()).
   `img-src 'self' data: ${apiUrl}`,
+  // Videos play from the API like images do; blob: is a chosen file being previewed before upload.
+  `media-src 'self' blob: ${apiUrl}`,
   "font-src 'self'",
   // Same reasoning as img-src — every fetch()/XHR this app makes (api-client.ts, auth-client.ts)
   // targets the API Worker's own origin, not this one.

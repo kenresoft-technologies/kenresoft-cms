@@ -66,6 +66,24 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return handleResponse<T>(response);
 }
 
+// Sends one file as the whole request body. XMLHttpRequest rather than fetch, which can't report how
+// much of an upload has been sent.
+function sendFile<T>(method: 'POST' | 'PUT', path: string, file: Blob, onProgress?: (fraction: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, `${API_URL}${path}`);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      resolve(handleResponse<T>(new Response(xhr.responseText || null, { status: xhr.status })));
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'The upload was interrupted. Check your connection and try again.'));
+    xhr.send(file);
+  });
+}
+
 export const apiClient = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body: unknown) =>
@@ -81,4 +99,5 @@ export const apiClient = {
     fetch(`${API_URL}${path}`, { method: 'POST', credentials: 'include', body: formData }).then(
       (response) => handleResponse<T>(response),
     ),
+  sendFile,
 };

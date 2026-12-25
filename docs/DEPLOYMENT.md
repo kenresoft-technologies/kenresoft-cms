@@ -740,6 +740,9 @@ own `BUCKET_NAME` constant matches your actual bucket. It's only reliably
 `"kenresoft-cms-media"` if you used step 3's explicit `wrangler r2 bucket create`, not if you
 left the bucket name to automatic provisioning (which generates its own name).
 
+Videos are included, together with their cover pictures. They can be up to 95 MB each, so a backup of many videos
+takes a while and needs the disk space.
+
 A backup is a plain directory: `manifest.json` (every media row's metadata) plus an `objects/`
 tree mirroring each file's own R2 key. Restoring only repopulates R2. Run it alongside
 restoring the corresponding D1 backup above, since D1's `media` table is what makes those R2

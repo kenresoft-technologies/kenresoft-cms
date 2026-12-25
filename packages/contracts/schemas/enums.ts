@@ -82,10 +82,30 @@ export const MEDIA_DOCUMENT_CONTENT_TYPES = [
 
 export type MediaDocumentContentType = (typeof MEDIA_DOCUMENT_CONTENT_TYPES)[number];
 
-// The full set of content types a Media row (admin-facing) can actually hold — public image
-// types plus, only for a private asset, a document type. publicMediaSchema/MEDIA_CONTENT_TYPES
-// alone remain the narrower, image-only contract for what the public API can ever return.
-export type AnyMediaContentType = MediaContentType | MediaDocumentContentType;
+// Videos live in the same Media Library as images but are a separate list, because almost every
+// place that takes an image (an avatar, a logo, an <img>) can't take a video. MP4 with H.264 is the
+// one combination every browser plays, so it is the only one accepted; an iPhone's .MOV is the same
+// container and is stored as video/mp4 (apps/api/src/lib/video-metadata.ts).
+export const MEDIA_VIDEO_CONTENT_TYPES = ['video/mp4'] as const;
+
+export type MediaVideoContentType = (typeof MEDIA_VIDEO_CONTENT_TYPES)[number];
+
+// Everything the public API can return: images and videos, never a document.
+export const PUBLIC_MEDIA_CONTENT_TYPES = [...MEDIA_CONTENT_TYPES, ...MEDIA_VIDEO_CONTENT_TYPES] as const;
+
+export type PublicMediaContentType = (typeof PUBLIC_MEDIA_CONTENT_TYPES)[number];
+
+export function isVideoContentType(contentType: string): contentType is MediaVideoContentType {
+  return (MEDIA_VIDEO_CONTENT_TYPES as readonly string[]).includes(contentType);
+}
+
+// 95 MiB: a video is sent in one request, and Cloudflare refuses a request body over 100 MB on its
+// Free and Pro plans before the Worker ever sees it.
+export const MAX_VIDEO_BYTES = 95 * 1024 * 1024;
+
+// The full set of content types a Media row (admin-facing) can actually hold: the public types
+// plus, only for a private asset, a document type.
+export type AnyMediaContentType = PublicMediaContentType | MediaDocumentContentType;
 
 // 'public' (default, every pre-existing Media row) is listed/servable by the public API exactly
 // as before; 'private' is excluded from every public Media route at the repository/query layer
