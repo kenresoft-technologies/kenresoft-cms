@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, ImageOff, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ApiError } from '@/lib/api-client';
 import {
-  mediaFileUrl,
   picsumSeedUrl,
   picsumThumbnailUrl,
   useImportExternalMedia,
@@ -14,9 +13,10 @@ import {
   usePixabaySearch,
   type PicsumPhoto,
 } from '@/lib/queries/media';
-import type { PixabayHit } from '@/lib/types';
+import { isVideoContentType, type Media, type PixabayHit } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { usePagination } from '@/lib/use-pagination';
+import { MediaThumbnail } from '@/components/media-thumbnail';
 import { PaginationControls } from '@/components/pagination-controls';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -27,15 +27,27 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
+// What a place that uses media can take. Almost all of them put the file in an <img>, so images are
+// what the picker offers unless it's told otherwise.
+export type MediaKind = 'image' | 'video' | 'any';
+
+export interface PickedMedia {
+  filename: string;
+  altText: string | null;
+  // The library item itself, when one was chosen rather than just imported (an import is an image).
+  media?: Media;
+}
+
 interface MediaPickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedId?: string | undefined;
   // Receives the chosen media's id and, for callers that need it (e.g. inserting an image), its
   // display name.
-  onSelect: (mediaId: string, item: { filename: string; altText: string | null }) => void;
+  onSelect: (mediaId: string, item: PickedMedia) => void;
   trigger: ReactNode;
   title?: string;
+  kind?: MediaKind;
 }
 
 // Either a real catalog photo (browsed, has a stable id/author/native size) or a seed "search" —
@@ -513,6 +525,7 @@ export function MediaPickerDialog({
   onSelect,
   trigger,
   title = 'Choose media',
+  kind = 'image',
 }: MediaPickerDialogProps) {
   const [folderId, setFolderId] = useState('all');
   const [search, setSearch] = useState('');
@@ -520,7 +533,10 @@ export function MediaPickerDialog({
   const { data: mediaItems } = useMediaList({ folderId: folderId === 'all' ? undefined : folderId });
 
   const query = search.trim().toLowerCase();
-  const visible = (mediaItems ?? []).filter((item) => !query || item.filename.toLowerCase().includes(query));
+  const choices = (mediaItems ?? []).filter(
+    (item) => kind === 'any' || isVideoContentType(item.contentType) === (kind === 'video'),
+  );
+  const visible = choices.filter((item) => !query || item.filename.toLowerCase().includes(query));
   const libraryPage = usePagination(visible, 20);
 
   return (
@@ -531,11 +547,13 @@ export function MediaPickerDialog({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <Tabs defaultValue="library" className="flex min-h-0 flex-1 flex-col gap-3">
-          <TabsList>
-            <TabsTrigger value="library">Library</TabsTrigger>
-            <TabsTrigger value="pixabay">From Pixabay</TabsTrigger>
-            <TabsTrigger value="picsum">From Picsum</TabsTrigger>
-          </TabsList>
+          {kind === 'video' ? null : (
+            <TabsList>
+              <TabsTrigger value="library">Library</TabsTrigger>
+              <TabsTrigger value="pixabay">From Pixabay</TabsTrigger>
+              <TabsTrigger value="picsum">From Picsum</TabsTrigger>
+            </TabsList>
+          )}
           <TabsContent value="library" className="flex min-h-0 flex-1 flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-48 flex-1">
@@ -574,7 +592,7 @@ export function MediaPickerDialog({
                       type="button"
                       title={item.filename}
                       onClick={() => {
-                        onSelect(item.id, { filename: item.filename, altText: item.altText ?? null });
+                        onSelect(item.id, { filename: item.filename, altText: item.altText ?? null, media: item });
                         onOpenChange(false);
                       }}
                       className="group flex flex-col gap-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -585,18 +603,7 @@ export function MediaPickerDialog({
                           item.id === selectedId && 'ring-primary',
                         )}
                       >
-                        {item.width && item.height ? (
-                          <img
-                            src={mediaFileUrl(item.id)}
-                            alt={item.altText ?? item.filename}
-                            loading="lazy"
-                            className="absolute inset-0 h-full w-full object-cover"
-                          />
-                        ) : (
-                          <span className="absolute inset-0 flex items-center justify-center">
-                            <ImageOff className="size-5 text-muted-foreground" />
-                          </span>
-                        )}
+                        <MediaThumbnail item={item} className="absolute inset-0 h-full w-full object-cover" />
                       </span>
                       <span className="truncate text-xs text-muted-foreground">{item.filename}</span>
                     </button>
@@ -604,7 +611,11 @@ export function MediaPickerDialog({
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  {mediaItems && mediaItems.length > 0 ? 'No media matches your search.' : 'No media uploaded yet.'}
+                  {choices.length > 0
+                    ? 'No media matches your search.'
+                    : kind === 'video'
+                      ? 'No videos here yet. Upload one in Media first, then choose it here.'
+                      : 'No media uploaded yet.'}
                 </p>
               )}
             </div>

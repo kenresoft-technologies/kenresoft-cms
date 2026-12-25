@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiClient } from '@/lib/api-client';
+import { isVideoContentType } from '@/lib/types';
 import type { Media, MediaFolder, PixabaySearchResponse } from '@/lib/types';
 
 const mediaKey = ['media'] as const;
@@ -158,6 +159,39 @@ export function useUploadMedia() {
   });
 }
 
+export function useUploadVideo() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      file: File;
+      altText?: string | undefined;
+      folderId?: string | undefined;
+      onProgress?: (fraction: number) => void;
+    }) => {
+      const query = new URLSearchParams({ filename: input.file.name });
+      if (input.altText) query.set('altText', input.altText);
+      if (input.folderId) query.set('folderId', input.folderId);
+      return apiClient.sendFile<Media>('POST', `/api/v1/admin/media/videos?${query}`, input.file, input.onProgress);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: mediaKey });
+    },
+  });
+}
+
+export function useSetVideoPoster() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, picture }: { id: string; picture: Blob }) =>
+      apiClient.sendFile<Media>('PUT', `/api/v1/admin/media/${id}/poster`, picture),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: mediaKey });
+    },
+  });
+}
+
 export function useUpdateMedia() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -182,6 +216,17 @@ export function useDeleteMedia() {
 
 export function mediaFileUrl(id: string): string {
   return `${import.meta.env.VITE_API_URL}/api/v1/admin/media/${id}/file`;
+}
+
+// The still picture for an item: the image itself, or a video's cover. Null when there is nothing to
+// show. A cover can be replaced under the same address, so its version is part of the link.
+export function mediaPictureUrl(item: Pick<Media, 'id' | 'contentType' | 'width' | 'height' | 'hasPoster' | 'updatedAt'>): string | null {
+  if (isVideoContentType(item.contentType)) {
+    return item.hasPoster
+      ? `${import.meta.env.VITE_API_URL}/api/v1/admin/media/${item.id}/poster?v=${encodeURIComponent(item.updatedAt)}`
+      : null;
+  }
+  return item.width && item.height ? mediaFileUrl(item.id) : null;
 }
 
 // The route a real frontend consumer actually uses — admin-gated mediaFileUrl above is only

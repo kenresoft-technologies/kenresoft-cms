@@ -25,6 +25,7 @@ import {
 } from '@/lib/queries/field-definitions';
 import { useDeveloperMode } from '@/lib/developer-mode';
 import { FIELD_TYPES, roleAtLeast, type FieldDefinition, type FieldType, type UserRole } from '@/lib/types';
+import type { MediaKind } from '@/components/media-picker-dialog';
 import { ContentTypeBadge } from '@/components/content-type-badge';
 import { ContentTypeTabs } from '@/components/content-type-tabs';
 import { ContentTypeDeveloperPanel } from '@/components/developer-panel/content-type-developer-panel';
@@ -73,7 +74,7 @@ const OPTION_LIST_TYPES: FieldType[] = ['select', 'multi_select'];
 // description is here to prevent the mistake up front.
 const FIELD_TYPE_DESCRIPTIONS: Partial<Record<FieldType, string>> = {
   url: 'A link the editor types by hand. Optionally lets editors pick a Media Library file instead.',
-  media: 'Picks an already-uploaded image from the Media Library.',
+  media: 'Picks an already-uploaded image or video from the Media Library.',
   reference: 'Links to another entry.',
   rich_text: 'Formatted text with a toolbar (bold, links, images, tables…).',
   textarea: 'Plain multi-line text, no formatting.',
@@ -137,6 +138,7 @@ function FieldForm({
     (field?.config?.targetContentTypeId as string | undefined) ?? '',
   );
   const [allowMedia, setAllowMedia] = useState(field?.config?.allowMedia === true);
+  const [mediaKind, setMediaKind] = useState<MediaKind>((field?.config?.mediaKind as MediaKind | undefined) ?? 'image');
   const [error, setError] = useState<string | null>(null);
   const createField = useCreateFieldDefinition(contentTypeId);
   const updateField = useUpdateFieldDefinition(contentTypeId);
@@ -153,7 +155,9 @@ function FieldForm({
         ? { targetContentTypeId }
         : fieldType === 'url' && allowMedia
           ? { allowMedia: true }
-          : null;
+          : fieldType === 'media' && mediaKind !== 'image'
+            ? { mediaKind }
+            : null;
 
     try {
       if (isEditing && field) {
@@ -234,6 +238,25 @@ function FieldForm({
                   web page links such as store listings or repositories.
                 </p>
               </div>
+            </div>
+          ) : null}
+
+          {fieldType === 'media' ? (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="field-media-kind">What can be chosen</Label>
+              <Select value={mediaKind} onValueChange={(value) => setMediaKind(value as MediaKind)}>
+                <SelectTrigger id="field-media-kind">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="image">Images</SelectItem>
+                  <SelectItem value="video">Videos</SelectItem>
+                  <SelectItem value="any">Images and videos</SelectItem>
+                </SelectContent>
+              </Select>
+              {mediaKind === 'image' ? null : (
+                <p className="text-xs text-muted-foreground">Check that your website shows a video here before you turn this on.</p>
+              )}
             </div>
           ) : null}
 
